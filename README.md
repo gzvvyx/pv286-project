@@ -16,7 +16,6 @@ This project implements a command-line utility `bip380` in Rust that wraps aroun
 - [Dependencies](#dependencies)
 - [Build Instructions](#build-instructions)
 - [Testing](#testing)
-- [Contributing](#contributing)
 - [License](#license)
 
 ---
@@ -63,15 +62,15 @@ Derive extended keys from a seed or existing extended keys. Supports batch proce
 
 1. Derive master keys from a seed:
 
-```bash
-./bip380 derive-key 000102030405060708090a0b0c0d0e0f
-```
+    ```bash
+    ./bip380 derive-key 000102030405060708090a0b0c0d0e0f
+    ```
 
 1. Derive keys from an extended private key with a derivation path:
 
-```bash
-./bip380 derive-key xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi --path 2H/2/1000000000
-```
+    ```bash
+    ./bip380 derive-key xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi --path 2H/2/1000000000
+    ```
 
 ---
 
@@ -87,15 +86,15 @@ Parse and validate key expressions as defined in BIP 380.
 
 1. Parse a valid key expression:
 
-```bash
-./bip380 key-expression 0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600
-```
+    ```bash
+    ./bip380 key-expression 0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600
+    ```
 
 1. Parse a key expression with origin information:
 
-```bash
-./bip380 key-expression [deadbeef/0h/1h/2]xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc/3h/4h/5h/*h
-```
+    ```bash
+    ./bip380 key-expression [deadbeef/0h/1h/2]xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc/3h/4h/5h/*h
+    ```
 
 ---
 
@@ -111,15 +110,15 @@ Parse script expressions and optionally verify or compute checksums.
 
 1. Verify a checksum:
 
-```bash
-./bip380 script-expression --verify-checksum "raw(deadbeef)#89f8spxm"
-```
+    ```bash
+    ./bip380 script-expression --verify-checksum "raw(deadbeef)#89f8spxm"
+    ```
 
 1. Compute a checksum:
 
-```bash
-./bip380 script-expression --compute-checksum "raw(deadbeef)"
-```
+    ```bash
+    ./bip380 script-expression --compute-checksum "raw(deadbeef)"
+    ```
 
 ---
 
@@ -135,29 +134,21 @@ The project uses the following Rust crates:
 
 ## Build Instructions
 
-1. Clone the repository:
+1. Clone the repository.
 
-```bash
-git clone https://github.com/yourusername/bip380-cli.git
-```
-
-1. Navigate to the project directory:
-
-```bash
-cd bip380-cli
-```
+1. Navigate to the project directory.
 
 1. Build the project:
 
-```bash
-cargo build --release
-```
+    ```bash
+    cargo build --release
+    ```
 
 1. Run the executable:
 
-```bash
-./target/release/bip380 --help
-```
+    ```bash
+    ./target/release/bip380 --help
+    ```
 
 ---
 
@@ -170,12 +161,6 @@ cargo test
 ```
 
 The test suite includes unit tests for key derivation, key expression parsing, and script expression parsing, as well as integration tests for the command-line interface.
-
----
-
-## Contributing
-
-Contributions are welcome! Please open an issue or submit a pull request for any improvements or bug fixes. Ensure that your code follows the project's coding standards and includes appropriate tests.
 
 ---
 
