@@ -1,0 +1,35 @@
+use std::fmt;
+
+#[derive(Debug)]
+pub enum Bip380Error {
+    MissingArgument(String),
+    InvalidInput(String),
+    InvalidPath(String),
+    InvalidExpression(String),
+    UnknownSubCommand(String),
+    UnknownArgument(String),
+    IoError(std::io::Error),
+}
+
+impl fmt::Display for Bip380Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Bip380Error::MissingArgument(msg) => write!(f, "Missing argument: {}", msg),
+            Bip380Error::InvalidInput(msg) => write!(f, "Invalid input: {}", msg),
+            Bip380Error::InvalidPath(msg) => write!(f, "Invalid path: {}", msg),
+            Bip380Error::InvalidExpression(msg) => write!(f, "Invalid expression: {}", msg),
+            Bip380Error::UnknownSubCommand(msg) => write!(f, "Unknown sub-command: {}", msg),
+            Bip380Error::UnknownArgument(msg) => write!(f, "Unknown argument: {}", msg),
+            Bip380Error::IoError(err) => write!(f, "IO error: {}", err),
+        }
+    }
+}
+
+impl std::error::Error for Bip380Error {}
+
+// Convenience function to create a `Bip380Error::IoError`
+impl From<std::io::Error> for Bip380Error {
+    fn from(err: std::io::Error) -> Self {
+        Bip380Error::IoError(err)
+    }
+}
