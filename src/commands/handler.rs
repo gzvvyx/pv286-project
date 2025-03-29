@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use crate::commands::args::{
     check_for_help, DeriveKeyArgs, InputSource, KeyExpressionArgs, ScriptExpressionArgs,
 };
@@ -48,6 +50,14 @@ fn parse_command(args: &[String]) -> Result<Command, Bip380Error> {
 
 // Placeholder handlers (to be implemented in their respective modules)
 fn handle_derive_key(args: DeriveKeyArgs) -> Result<(), Bip380Error> {
+    // If no derivation path is provided, use the default "m"
+    let derivation_path = match args.path {
+        Some(path) => path,
+        None => {
+            DerivationPath::from_str("m").map_err(|e| Bip380Error::InvalidPath(e.to_string()))?
+        }
+    };
+
     const VALUE_MAX_LENGTH: usize = 64; // 512 bits
     match args.input {
         InputSource::Stdin => {
@@ -55,7 +65,7 @@ fn handle_derive_key(args: DeriveKeyArgs) -> Result<(), Bip380Error> {
             todo!()
         }
         InputSource::Cli(value) => {
-            derive_and_print_key_from(&value, args.path)?;
+            derive_and_print_key_from(&value, derivation_path)?;
         }
     };
 
@@ -78,15 +88,10 @@ fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380Erro
     Ok(())
 }
 
-/// Helper: Check if string is valid hex
-fn is_hex(s: &str) -> bool {
-    s.chars().all(|c| c.is_ascii_hexdigit())
-}
-
 // TODO incorporate derivation path
 fn derive_and_print_key_from(
     input: &str,
-    derivation_path: Option<DerivationPath>,
+    derivation_path: DerivationPath,
 ) -> Result<(), Bip380Error> {
     if input.starts_with("xprv") {
         todo!(
@@ -95,9 +100,17 @@ fn derive_and_print_key_from(
     } else if input.starts_with("xpub") {
         todo!("outputs the extended public key, i.e., echos itself")
     } else {
-        println!("Deriving from seed: {}", input);
         let seed = seed_from_str(input);
-        let xprv = XPrv::derive_from_path(seed, &"m/0".parse()?)?;
+        // TODO there might be some issue with the seed conversion?
+        println!("Input: {:?}", input);
+        println!(
+            "Seed: {:?}",
+            seed.as_bytes()
+                .iter()
+                .map(|&b| b as char)
+                .collect::<String>()
+        );
+        let xprv = XPrv::derive_from_path(seed, &derivation_path)?;
         let xpub = xprv.public_key();
 
         println!(
@@ -110,6 +123,7 @@ fn derive_and_print_key_from(
     }
 }
 
+// TODO: ensure this is actually working and is safe
 pub fn seed_from_str(seed: &str) -> Seed {
     let mut seed_bytes = [0u8; 64];
     let bytes = seed.as_bytes();
