@@ -4,9 +4,12 @@ use crate::commands::args::{
     check_for_help, DeriveKeyArgs, InputSource, KeyExpressionArgs, ScriptExpressionArgs,
 };
 use crate::error::Bip380Error;
+use crate::utils::hex_to_bytes;
 use crate::utils::input::read_line_ignore_space_and_tab;
 
-use bip32::{DerivationPath, ExtendedKey, ExtendedPrivateKey, Prefix, PrivateKey, Seed, XPrv};
+use bip32::{
+    ChildNumber, DerivationPath, ExtendedKey, ExtendedPrivateKey, Prefix, PrivateKey, XPrv, XPub,
+};
 
 enum Command {
     DeriveKey,
@@ -94,23 +97,7 @@ fn derive_and_print_key_from(
     derivation_path: DerivationPath,
 ) -> Result<(), Bip380Error> {
     if input.starts_with("xprv") {
-        todo!(
-            "outputs the extended private key, i.e., echos itself, and the corresponding extended public key"
-        )
-    } else if input.starts_with("xpub") {
-        todo!("outputs the extended public key, i.e., echos itself")
-    } else {
-        let seed = seed_from_str(input);
-        // TODO there might be some issue with the seed conversion?
-        println!("Input: {:?}", input);
-        println!(
-            "Seed: {:?}",
-            seed.as_bytes()
-                .iter()
-                .map(|&b| b as char)
-                .collect::<String>()
-        );
-        let xprv = XPrv::derive_from_path(seed, &derivation_path)?;
+        let xprv = XPrv::from_str(input)?;
         let xpub = xprv.public_key();
 
         println!(
@@ -118,17 +105,21 @@ fn derive_and_print_key_from(
             xpub.to_string(Prefix::XPUB).as_str(),
             xprv.to_string(Prefix::XPRV).as_str(),
         );
+    } else if input.starts_with("xpub") {
+        let xpub = XPub::from_str(input)?;
 
-        todo!("outputs the master private and public key")
+        println!("{}", xpub.to_string(Prefix::XPUB).as_str());
+    } else {
+        let bytes = hex_to_bytes(input)?;
+        let root_xprv = XPrv::derive_from_path(bytes, &derivation_path)?;
+        let xpub = root_xprv.public_key();
+
+        println!(
+            "{}:{}",
+            xpub.to_string(Prefix::XPUB).as_str(),
+            root_xprv.to_string(Prefix::XPRV).as_str(),
+        );
     }
-}
 
-// TODO: ensure this is actually working and is safe
-pub fn seed_from_str(seed: &str) -> Seed {
-    let mut seed_bytes = [0u8; 64];
-    let bytes = seed.as_bytes();
-    let len = bytes.len().min(64);
-    seed_bytes[..len].copy_from_slice(&bytes[..len]);
-
-    Seed::new(seed_bytes)
+    Ok(())
 }
