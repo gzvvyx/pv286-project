@@ -9,7 +9,7 @@ pub enum Bip380Error {
     InvalidPath(String),
     InvalidExpression(String),
     UnknownSubCommand(String),
-    UnknownArgument(String),
+    UnknownOrDuplicateArgument(String),
     IoError(std::io::Error),
 }
 
@@ -22,7 +22,9 @@ impl fmt::Display for Bip380Error {
             Bip380Error::InvalidPath(msg) => write!(f, "Invalid path: {}", msg),
             Bip380Error::InvalidExpression(msg) => write!(f, "Invalid expression: {}", msg),
             Bip380Error::UnknownSubCommand(msg) => write!(f, "Unknown sub-command: {}", msg),
-            Bip380Error::UnknownArgument(msg) => write!(f, "Unknown argument: {}", msg),
+            Bip380Error::UnknownOrDuplicateArgument(msg) => {
+                write!(f, "Unknown or duplicate argument: {}", msg)
+            }
             Bip380Error::IoError(err) => write!(f, "IO error: {}", err),
         }
     }

@@ -20,45 +20,69 @@ pub enum InputSource {
 #[derive(Debug)]
 pub struct DeriveKeyArgs {
     pub input: InputSource,
-    pub path: Option<DerivationPath>,
+    pub path: Option<String>,
 }
 
 impl DeriveKeyArgs {
     pub fn parse(args: &[String]) -> Result<Self, Bip380Error> {
         check_for_help(args)?;
+
         let mut args_iter = args.iter().peekable();
+        let mut input: Option<InputSource> = None;
+        let mut path: Option<String> = None;
 
-        // TODO: can the dash be anywhere or does it have to be always the last argument?
-        let input = if args.contains(&"-".to_string()) {
-            InputSource::Stdin
-        } else if let Some(value) = args_iter.next() {
-            InputSource::Cli(
-                value
-                    .split(|c| c == ' ' || c == '\t')
-                    .collect::<Vec<&str>>()
-                    .join(""),
-            )
-        } else {
-            return Err(Bip380Error::MissingArgument(
-                "derive-key requires a seed, xprv, or xpub".into(),
-            ));
-        };
+        // Process other arguments
+        while let Some(arg) = args_iter.next() {
+            match arg.as_str() {
+                "--path" => {
+                    if path.is_some() {
+                        return Err(Bip380Error::InvalidInput(
+                            "Cannot use --path multiple times".into(),
+                        ));
+                    }
 
-        let path = if let Some(arg) = args_iter.peek() {
-            if *arg == "--path" {
-                args_iter.next(); // Skip "--path"
-                let path_str = args_iter.next().ok_or_else(|| {
-                    Bip380Error::MissingArgument("--path requires a derivation path".into())
-                })?;
-                DerivationPath::from_str(path_str)
-                    .map_err(|e| Bip380Error::InvalidPath(e.to_string()))?
-                    .into()
-            } else {
-                None
+                    // Handle path argument
+                    let mut next_arg = args_iter
+                        .next()
+                        .ok_or_else(|| {
+                            Bip380Error::MissingArgument("--path requires a derivation path".into())
+                        })?
+                        .to_string();
+                    if !next_arg.starts_with("/") {
+                        // Ensure path starts with "/"
+                        next_arg = format!("/{}", next_arg);
+                    }
+
+                    path = Some(next_arg);
+                }
+                "-" if input.is_none() => {
+                    // Handle stdin input
+                    input = Some(InputSource::Stdin);
+                }
+                value if input.is_none() => {
+                    // Handle seed/xpub/xpriv value (not a flag)
+                    input = Some(InputSource::Cli(
+                        value
+                            .split(|c| c == ' ' || c == '\t')
+                            .collect::<Vec<&str>>()
+                            .join(""),
+                    ));
+                }
+                "--help" => {
+                    // Help is already checked at the beginning but just to be safe return it here too
+                    return Err(Bip380Error::Help);
+                }
+                _ => {
+                    // Handle unknown argument
+                    return Err(Bip380Error::UnknownOrDuplicateArgument(arg.clone()));
+                }
             }
-        } else {
-            None
-        };
+        }
+
+        // Validate we got required input
+        let input = input.ok_or_else(|| {
+            Bip380Error::MissingArgument("derive-key requires a seed, xprv, or xpub".into())
+        })?;
 
         Ok(Self { input, path })
     }
@@ -116,7 +140,7 @@ impl ScriptExpressionArgs {
             match arg.as_str() {
                 "--verify-checksum" => verify_checksum = true,
                 "--compute-checksum" => compute_checksum = true,
-                _ => return Err(Bip380Error::UnknownArgument(arg.clone())),
+                _ => return Err(Bip380Error::UnknownOrDuplicateArgument(arg.clone())),
             }
         }
 

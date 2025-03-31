@@ -11,6 +11,17 @@ use bip32::{
     ChildNumber, DerivationPath, ExtendedKey, ExtendedPrivateKey, Prefix, PrivateKey, XPrv, XPub,
 };
 
+fn print_xpub_xprv_keys(xpub: &XPub, xprv: Option<&XPrv>) {
+    println!(
+        "{}:{}",
+        xpub.to_string(Prefix::XPUB).as_str(),
+        xprv.map_or("".to_string(), |x| x
+            .to_string(Prefix::XPRV)
+            .as_str()
+            .to_string())
+    );
+}
+
 enum Command {
     DeriveKey,
     KeyExpression,
@@ -53,14 +64,6 @@ fn parse_command(args: &[String]) -> Result<Command, Bip380Error> {
 
 // Placeholder handlers (to be implemented in their respective modules)
 fn handle_derive_key(args: DeriveKeyArgs) -> Result<(), Bip380Error> {
-    // If no derivation path is provided, use the default "m"
-    let derivation_path = match args.path {
-        Some(path) => path,
-        None => {
-            DerivationPath::from_str("m").map_err(|e| Bip380Error::InvalidPath(e.to_string()))?
-        }
-    };
-
     const VALUE_MAX_LENGTH: usize = 64; // 512 bits
     match args.input {
         InputSource::Stdin => {
@@ -68,7 +71,7 @@ fn handle_derive_key(args: DeriveKeyArgs) -> Result<(), Bip380Error> {
             todo!()
         }
         InputSource::Cli(value) => {
-            derive_and_print_key_from(&value, derivation_path)?;
+            derive_and_print_key_from(&value, args.path)?;
         }
     };
 
@@ -91,34 +94,71 @@ fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380Erro
     Ok(())
 }
 
-// TODO incorporate derivation path
 fn derive_and_print_key_from(
     input: &str,
-    derivation_path: DerivationPath,
+    derivation_path: Option<String>,
 ) -> Result<(), Bip380Error> {
     if input.starts_with("xprv") {
-        let xprv = XPrv::from_str(input)?;
-        let xpub = xprv.public_key();
+        match derivation_path {
+            Some(path) => {
+                let child_numbers: Vec<ChildNumber> = path
+                    .split('/')
+                    .skip(1) // Skip the first empty string created by splitting the path, as it always starts with "/"
+                    .map(ChildNumber::from_str)
+                    .collect::<Result<_, _>>()?;
 
-        println!(
-            "{}:{}",
-            xpub.to_string(Prefix::XPUB).as_str(),
-            xprv.to_string(Prefix::XPRV).as_str(),
-        );
+                let xprv = child_numbers
+                    .into_iter()
+                    .try_fold(XPrv::from_str(input)?, |xprv, child| {
+                        xprv.derive_child(child)
+                    })?;
+                let xpub = xprv.public_key();
+                print_xpub_xprv_keys(&xpub, Some(&xprv));
+            }
+            None => {
+                let xprv = XPrv::from_str(input)?;
+                let xpub = xprv.public_key();
+                print_xpub_xprv_keys(&xpub, Some(&xprv));
+            }
+        };
     } else if input.starts_with("xpub") {
-        let xpub = XPub::from_str(input)?;
+        match derivation_path {
+            Some(path) => {
+                let child_numbers: Vec<ChildNumber> = path
+                    .split('/')
+                    .skip(1) // Skip the first empty string created by splitting the path, as it always starts with "/"
+                    .map(ChildNumber::from_str)
+                    .collect::<Result<_, _>>()?;
 
-        println!("{}", xpub.to_string(Prefix::XPUB).as_str());
+                let xpub = child_numbers
+                    .into_iter()
+                    .try_fold(XPub::from_str(input)?, |xpub, child| {
+                        xpub.derive_child(child)
+                    })?;
+                print_xpub_xprv_keys(&xpub, None);
+            }
+            None => {
+                let xpub = XPub::from_str(input)?;
+                print_xpub_xprv_keys(&xpub, None);
+            }
+        };
     } else {
+        let derivation_path = match derivation_path {
+            Some(path) => {
+                // In case of a seed we need to prepend "m"
+                DerivationPath::from_str(&format!("m{}", path))?
+            }
+            None => {
+                // Simply derive master key
+                DerivationPath::default()
+            }
+        };
+
         let bytes = hex_to_bytes(input)?;
         let root_xprv = XPrv::derive_from_path(bytes, &derivation_path)?;
         let xpub = root_xprv.public_key();
 
-        println!(
-            "{}:{}",
-            xpub.to_string(Prefix::XPUB).as_str(),
-            root_xprv.to_string(Prefix::XPRV).as_str(),
-        );
+        print_xpub_xprv_keys(&xpub, Some(&root_xprv));
     }
 
     Ok(())
