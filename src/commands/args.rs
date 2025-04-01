@@ -71,7 +71,7 @@ impl DeriveKeyArgs {
                     // Handle seed/xpub/xpriv value (not a flag)
                     input = Some(InputSource::Cli(
                         value
-                            .split(|c| c == ' ' || c == '\t')
+                            .split(|c| [' ', '\t'].contains(&c))
                             .collect::<Vec<&str>>()
                             .join(""),
                     ));
@@ -105,7 +105,7 @@ pub struct KeyExpressionArgs {
 impl KeyExpressionArgs {
     pub fn parse(args: &[String]) -> Result<Self, Bip380Error> {
         check_for_help(args)?;
-        let expr = match args.get(0) {
+        let expr = match args.first() {
             Some(value) if value == "-" => InputSource::Stdin,
             Some(value) => InputSource::Cli(value.clone()),
             None => {
@@ -144,7 +144,7 @@ impl ScriptExpressionArgs {
         let mut verify_checksum = false;
         let mut compute_checksum = false;
 
-        while let Some(arg) = args_iter.next() {
+        for arg in args_iter {
             match arg.as_str() {
                 "--verify-checksum" => verify_checksum = true,
                 "--compute-checksum" => compute_checksum = true,

@@ -36,7 +36,7 @@ pub fn handle(args: &[String]) -> Result<(), Bip380Error> {
 }
 
 fn parse_command(args: &[String]) -> Result<Command, Bip380Error> {
-    match args.get(0).map(|s| s.as_str()) {
+    match args.first().map(|s| s.as_str()) {
         Some("derive-key") => Ok(Command::DeriveKey),
         Some("key-expression") => Ok(Command::KeyExpression),
         Some("script-expression") => Ok(Command::ScriptExpression),

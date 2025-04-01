@@ -79,19 +79,19 @@ fn derive_keys_from(
 ) -> Result<(XPub, Option<XPrv>), Bip380Error> {
     if input.starts_with("xprv") {
         let xprv = if let Some(p) = path {
-            derive_xprv_from_path(XPrv::from_str(input)?, &p)?
+            derive_xprv_from_path(XPrv::from_str(input)?, p)?
         } else {
             XPrv::from_str(input)?
         };
         let xpub = xprv.public_key();
-        return Ok((xpub, Some(xprv)));
+        Ok((xpub, Some(xprv)))
     } else if input.starts_with("xpub") {
         let xpub = if let Some(p) = path {
-            derive_xpub_from_path(XPub::from_str(input)?, &p)?
+            derive_xpub_from_path(XPub::from_str(input)?, p)?
         } else {
             XPub::from_str(input)?
         };
-        return Ok((xpub, None));
+        Ok((xpub, None))
     } else {
         let derivation_path = if let Some(p) = path {
             DerivationPath::from_str(&format!("m{}", p))?
@@ -100,7 +100,7 @@ fn derive_keys_from(
         };
         let xprv = XPrv::derive_from_path(hex_to_bytes(input)?, &derivation_path)?;
         let xpub = xprv.public_key();
-        return Ok((xpub, Some(xprv)));
+        Ok((xpub, Some(xprv)))
     }
 }
 
