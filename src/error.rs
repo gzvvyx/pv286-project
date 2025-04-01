@@ -1,4 +1,3 @@
-use crate::utils::input::ReadError;
 use std::fmt;
 
 #[derive(Debug)]
@@ -6,11 +5,26 @@ pub enum Bip380Error {
     Help,
     MissingArgument(String),
     InvalidInput(String),
-    InvalidPath(String),
-    InvalidExpression(String),
     UnknownSubCommand(String),
     UnknownOrDuplicateArgument(String),
     IoError(std::io::Error),
+}
+
+impl PartialEq for Bip380Error {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Bip380Error::Help, Bip380Error::Help) => true,
+            (Bip380Error::MissingArgument(a), Bip380Error::MissingArgument(b)) => a == b,
+            (Bip380Error::InvalidInput(a), Bip380Error::InvalidInput(b)) => a == b,
+            (Bip380Error::UnknownSubCommand(a), Bip380Error::UnknownSubCommand(b)) => a == b,
+            (
+                Bip380Error::UnknownOrDuplicateArgument(a),
+                Bip380Error::UnknownOrDuplicateArgument(b),
+            ) => a == b,
+            (Bip380Error::IoError(_), Bip380Error::IoError(_)) => false, // Cannot compare std::io::Error
+            _ => false,
+        }
+    }
 }
 
 impl fmt::Display for Bip380Error {
@@ -19,8 +33,6 @@ impl fmt::Display for Bip380Error {
             Bip380Error::Help => write!(f, "Help requested"),
             Bip380Error::MissingArgument(msg) => write!(f, "Missing argument: {}", msg),
             Bip380Error::InvalidInput(msg) => write!(f, "Invalid input: {}", msg),
-            Bip380Error::InvalidPath(msg) => write!(f, "Invalid path: {}", msg),
-            Bip380Error::InvalidExpression(msg) => write!(f, "Invalid expression: {}", msg),
             Bip380Error::UnknownSubCommand(msg) => write!(f, "Unknown sub-command: {}", msg),
             Bip380Error::UnknownOrDuplicateArgument(msg) => {
                 write!(f, "Unknown or duplicate argument: {}", msg)
@@ -36,13 +48,6 @@ impl std::error::Error for Bip380Error {}
 impl From<std::io::Error> for Bip380Error {
     fn from(err: std::io::Error) -> Self {
         Bip380Error::IoError(err)
-    }
-}
-
-// Convenience function to create a `Bip380Error::InvalidInput`
-impl From<ReadError> for Bip380Error {
-    fn from(err: ReadError) -> Self {
-        Bip380Error::InvalidInput(err.to_string())
     }
 }
 

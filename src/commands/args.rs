@@ -1,6 +1,4 @@
 use crate::error::Bip380Error;
-use bip32::DerivationPath;
-use std::str::FromStr;
 
 pub fn check_for_help(args: &[String]) -> Result<(), Bip380Error> {
     if args.iter().any(|arg| arg == "--help") {
@@ -9,7 +7,21 @@ pub fn check_for_help(args: &[String]) -> Result<(), Bip380Error> {
     Ok(())
 }
 
-// --- Input Sources ---
+fn format_path(path: &str) -> String {
+    let mut formatted = path.to_string();
+
+    // Ensure path starts with "/"
+    if !formatted.starts_with("/") {
+        formatted = format!("/{}", formatted);
+    }
+
+    // The bip32 library supports only `h` as hardened marker, so replace `H` and `'` with `h`
+    formatted = formatted.replace('H', "h");
+    formatted = formatted.replace('\'', "h");
+
+    formatted
+}
+
 #[derive(Debug)]
 pub enum InputSource {
     Cli(String),
@@ -42,16 +54,12 @@ impl DeriveKeyArgs {
                     }
 
                     // Handle path argument
-                    let mut next_arg = args_iter
+                    let next_arg = args_iter
                         .next()
                         .ok_or_else(|| {
                             Bip380Error::MissingArgument("--path requires a derivation path".into())
-                        })?
-                        .to_string();
-                    if !next_arg.starts_with("/") {
-                        // Ensure path starts with "/"
-                        next_arg = format!("/{}", next_arg);
-                    }
+                        })
+                        .map(|s| format_path(s))?;
 
                     path = Some(next_arg);
                 }
