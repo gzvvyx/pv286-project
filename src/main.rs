@@ -2,7 +2,7 @@ mod commands;
 mod error;
 mod utils;
 
-use commands::handler::handle;
+use commands::handle;
 use error::Bip380Error;
 use std::env;
 use std::process;
