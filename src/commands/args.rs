@@ -69,12 +69,7 @@ impl DeriveKeyArgs {
                 }
                 value if input.is_none() => {
                     // Handle seed/xpub/xpriv value (not a flag)
-                    input = Some(InputSource::Cli(
-                        value
-                            .split(|c| [' ', '\t'].contains(&c))
-                            .collect::<Vec<&str>>()
-                            .join(""),
-                    ));
+                    input = Some(InputSource::Cli(value.to_string()));
                 }
                 "--help" => {
                     // Help is already checked at the beginning but just to be safe return it here too

@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use crate::commands::args::{DeriveKeyArgs, InputSource};
 use crate::error::Bip380Error;
-use crate::utils::hex_to_bytes;
+use crate::utils::{hex_to_bytes, remove_tabs_and_spaces};
 
 use bip32::{ChildNumber, DerivationPath, ExtendedKey, Prefix, XPrv, XPub};
 
@@ -102,12 +102,14 @@ pub fn derive_keys_from(
         }
         // If the input is not a valid xpub/xprv, try to derive from seed
         Err(_) => {
+            let formatted_input = remove_tabs_and_spaces(input);
+            let input_bytes = hex_to_bytes(&formatted_input)?;
             let derivation_path = if let Some(p) = path {
                 DerivationPath::from_str(&format!("m{}", p))?
             } else {
                 DerivationPath::default()
             };
-            let xprv = XPrv::derive_from_path(hex_to_bytes(input)?, &derivation_path)?;
+            let xprv = XPrv::derive_from_path(input_bytes, &derivation_path)?;
             let xpub = xprv.public_key();
             Ok((xpub, Some(xprv)))
         }
