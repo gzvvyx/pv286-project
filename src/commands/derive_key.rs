@@ -5,7 +5,7 @@ use crate::commands::args::{DeriveKeyArgs, InputSource};
 use crate::error::Bip380Error;
 use crate::utils::hex_to_bytes;
 
-use bip32::{ChildNumber, DerivationPath, Prefix, XPrv, XPub};
+use bip32::{ChildNumber, DerivationPath, ExtendedKey, Prefix, XPrv, XPub};
 
 pub fn handle_derive_key(args: DeriveKeyArgs) -> Result<(), Bip380Error> {
     match args.input {
@@ -77,30 +77,40 @@ fn derive_keys_from(
     input: &str,
     path: &Option<String>,
 ) -> Result<(XPub, Option<XPrv>), Bip380Error> {
-    if input.starts_with("xprv") {
-        let xprv = if let Some(p) = path {
-            derive_xprv_from_path(XPrv::from_str(input)?, p)?
-        } else {
-            XPrv::from_str(input)?
-        };
-        let xpub = xprv.public_key();
-        Ok((xpub, Some(xprv)))
-    } else if input.starts_with("xpub") {
-        let xpub = if let Some(p) = path {
-            derive_xpub_from_path(XPub::from_str(input)?, p)?
-        } else {
-            XPub::from_str(input)?
-        };
-        Ok((xpub, None))
-    } else {
-        let derivation_path = if let Some(p) = path {
-            DerivationPath::from_str(&format!("m{}", p))?
-        } else {
-            DerivationPath::default()
-        };
-        let xprv = XPrv::derive_from_path(hex_to_bytes(input)?, &derivation_path)?;
-        let xpub = xprv.public_key();
-        Ok((xpub, Some(xprv)))
+    match ExtendedKey::from_str(input) {
+        Ok(extended_key) => {
+            if extended_key.prefix.is_private() {
+                let xprv = if let Some(p) = path {
+                    derive_xprv_from_path(XPrv::try_from(extended_key)?, p)?
+                } else {
+                    XPrv::try_from(extended_key)?
+                };
+                let xpub = xprv.public_key();
+                Ok((xpub, Some(xprv)))
+            } else if extended_key.prefix.is_public() {
+                let xpub = if let Some(p) = path {
+                    derive_xpub_from_path(XPub::try_from(extended_key)?, p)?
+                } else {
+                    XPub::try_from(extended_key)?
+                };
+                Ok((xpub, None))
+            } else {
+                return Err(Bip380Error::InvalidInput(
+                    "Invalid key type: neither xpub nor xprv".to_string(),
+                ));
+            }
+        }
+        // If the input is not a valid xpub/xprv, try to derive from seed
+        Err(_) => {
+            let derivation_path = if let Some(p) = path {
+                DerivationPath::from_str(&format!("m{}", p))?
+            } else {
+                DerivationPath::default()
+            };
+            let xprv = XPrv::derive_from_path(hex_to_bytes(input)?, &derivation_path)?;
+            let xpub = xprv.public_key();
+            Ok((xpub, Some(xprv)))
+        }
     }
 }
 
@@ -181,44 +191,5 @@ mod tests {
         test_path_without_key: ("", Some("0/1".to_string())),
         test_malformed_path: ("000102030405060708090a0b0c0d0e0f", Some("m/0'/bad/5".to_string())),
         test_non_ascii_input: ("こんにちは世界", None)
-    }
-
-    #[test]
-    fn test_debug() {
-        // let seed = hex_to_bytes("000102030405060708090a0b0c0d0e0f").unwrap();
-        // let xprv_m =
-        //     XPrv::derive_from_path(&seed, &DerivationPath::from_str("m").unwrap()).unwrap();
-        // let xprv_m_0_stepped = xprv_m
-        //     .derive_child(ChildNumber::new(0, false).unwrap())
-        //     .unwrap();
-
-        // let xprv_m_0 =
-        //     XPrv::derive_from_path(&seed, &DerivationPath::from_str("m/0").unwrap()).unwrap();
-
-        // assert_eq!(xprv_m_0_stepped, xprv_m_0);
-
-        // println!(
-        //     "{}:{}",
-        //     xprv_m_0.public_key().to_string(Prefix::XPUB).as_str(),
-        //     xprv_m_0.to_string(Prefix::XPRV).as_str()
-        // );
-
-        fn format_xprv(xprv: &XPrv) -> String {
-            format!("{}", xprv.to_string(Prefix::XPRV).as_str())
-        }
-
-        let xprv_orig = XPrv::from_str("xprv9wTYmMFdV23N2TdNG573QoEsfRrWKQgWeibmLntzniatZvR9BmLnvSxqu53Kw1UmYPxLgboyZQaXwTCg8MSY3H2EU4pWcQDnRnrVA1xe8fs").unwrap();
-        let path = "/2h/2/1000000000";
-        let child_nums = parse_derivation_path(path).unwrap();
-        println!("Child numbers: {:?}", child_nums);
-
-        let mut xprv = xprv_orig.clone();
-        println!("Original xprv: {:?}", format_xprv(&xprv));
-        for child in child_nums {
-            println!("Child: {:?}", child);
-            xprv = xprv.derive_child(child).unwrap();
-            println!("Derived xprv: {:?}", format_xprv(&xprv));
-            print_xpub_xprv_keys(&xprv.public_key(), Some(&xprv));
-        }
     }
 }
