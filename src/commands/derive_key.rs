@@ -192,43 +192,4 @@ mod tests {
         test_malformed_path: ("000102030405060708090a0b0c0d0e0f", Some("m/0'/bad/5".to_string())),
         test_non_ascii_input: ("こんにちは世界", None)
     }
-
-    #[test]
-    fn test_debug() {
-        // let seed = hex_to_bytes("000102030405060708090a0b0c0d0e0f").unwrap();
-        // let xprv_m =
-        //     XPrv::derive_from_path(&seed, &DerivationPath::from_str("m").unwrap()).unwrap();
-        // let xprv_m_0_stepped = xprv_m
-        //     .derive_child(ChildNumber::new(0, false).unwrap())
-        //     .unwrap();
-
-        // let xprv_m_0 =
-        //     XPrv::derive_from_path(&seed, &DerivationPath::from_str("m/0").unwrap()).unwrap();
-
-        // assert_eq!(xprv_m_0_stepped, xprv_m_0);
-
-        // println!(
-        //     "{}:{}",
-        //     xprv_m_0.public_key().to_string(Prefix::XPUB).as_str(),
-        //     xprv_m_0.to_string(Prefix::XPRV).as_str()
-        // );
-
-        fn format_xprv(xprv: &XPrv) -> String {
-            format!("{}", xprv.to_string(Prefix::XPRV).as_str())
-        }
-
-        let xprv_orig = XPrv::from_str("xprv9wTYmMFdV23N2TdNG573QoEsfRrWKQgWeibmLntzniatZvR9BmLnvSxqu53Kw1UmYPxLgboyZQaXwTCg8MSY3H2EU4pWcQDnRnrVA1xe8fs").unwrap();
-        let path = "/2h/2/1000000000";
-        let child_nums = parse_derivation_path(path).unwrap();
-        println!("Child numbers: {:?}", child_nums);
-
-        let mut xprv = xprv_orig.clone();
-        println!("Original xprv: {:?}", format_xprv(&xprv));
-        for child in child_nums {
-            println!("Child: {:?}", child);
-            xprv = xprv.derive_child(child).unwrap();
-            println!("Derived xprv: {:?}", format_xprv(&xprv));
-            print_xpub_xprv_keys(&xprv.public_key(), Some(&xprv));
-        }
-    }
 }
