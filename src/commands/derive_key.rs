@@ -73,7 +73,7 @@ fn parse_derivation_path(path: &str) -> Result<Vec<ChildNumber>, Bip380Error> {
         .map_err(Into::into)
 }
 
-fn derive_keys_from(
+pub fn derive_keys_from(
     input: &str,
     path: &Option<String>,
 ) -> Result<(XPub, Option<XPrv>), Bip380Error> {
