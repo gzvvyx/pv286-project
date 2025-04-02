@@ -99,22 +99,43 @@ impl DeriveKeyArgs {
 // --- KeyExpression Args ---
 #[derive(Debug)]
 pub struct KeyExpressionArgs {
-    pub expr: InputSource,
+    pub input: InputSource,
 }
 
 impl KeyExpressionArgs {
     pub fn parse(args: &[String]) -> Result<Self, Bip380Error> {
         check_for_help(args)?;
-        let expr = match args.first() {
-            Some(value) if value == "-" => InputSource::Stdin,
-            Some(value) => InputSource::Cli(value.clone()),
-            None => {
-                return Err(Bip380Error::MissingArgument(
-                    "key-expression requires an expression".into(),
-                ))
+
+        let mut args_iter = args.iter().peekable();
+        let mut input: Option<InputSource> = None;
+
+        while let Some(arg) = args_iter.next() {
+            match arg.as_str() {
+                "-" => {
+                    // Handle stdin input
+                    input = Some(InputSource::Stdin);
+                }
+                expr if input.is_none() => {
+                    // Handle expression value (not a flag)
+                    input = Some(InputSource::Cli(expr.to_string()));
+                }
+                "--help" => {
+                    // Help is already checked at the beginning but just to be safe return it here too
+                    return Err(Bip380Error::Help);
+                }
+                _ => {
+                    // Handle unknown argument
+                    return Err(Bip380Error::UnknownOrDuplicateArgument(arg.clone()));
+                }
             }
-        };
-        Ok(Self { expr })
+        }
+
+        // Validate we got required input
+        let input = input.ok_or_else(|| {
+            Bip380Error::MissingArgument("derive-key requires a seed, xprv, or xpub".into())
+        })?;
+
+        Ok(Self { input })
     }
 }
 
