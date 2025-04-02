@@ -28,6 +28,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bip380"
+version = "0.1.0"
+dependencies = [
+ "bip32",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -279,13 +286,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "70a129b9e9efbfb223753b9163c4ab3b13cff7fd9c7f010fbac25ab4099fa07e"
 dependencies = [
  "cc",
-]
-
-[[package]]
-name = "secure-coding-pv286"
-version = "0.1.0"
-dependencies = [
- "bip32",
 ]
 
 [[package]]

@@ -18,6 +18,13 @@ pub fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, Bip380Error> {
         .collect()
 }
 
+pub fn remove_tabs_and_spaces(input: &str) -> String {
+    input
+        .split(|c| [' ', '\t'].contains(&c))
+        .collect::<Vec<&str>>()
+        .join("")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
