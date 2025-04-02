@@ -5,7 +5,7 @@ use crate::commands::args::{DeriveKeyArgs, InputSource};
 use crate::error::Bip380Error;
 use crate::utils::hex_to_bytes;
 
-use bip32::{ChildNumber, DerivationPath, Prefix, XPrv, XPub};
+use bip32::{ChildNumber, DerivationPath, ExtendedKey, Prefix, XPrv, XPub};
 
 pub fn handle_derive_key(args: DeriveKeyArgs) -> Result<(), Bip380Error> {
     match args.input {
@@ -77,30 +77,40 @@ fn derive_keys_from(
     input: &str,
     path: &Option<String>,
 ) -> Result<(XPub, Option<XPrv>), Bip380Error> {
-    if input.starts_with("xprv") {
-        let xprv = if let Some(p) = path {
-            derive_xprv_from_path(XPrv::from_str(input)?, p)?
-        } else {
-            XPrv::from_str(input)?
-        };
-        let xpub = xprv.public_key();
-        Ok((xpub, Some(xprv)))
-    } else if input.starts_with("xpub") {
-        let xpub = if let Some(p) = path {
-            derive_xpub_from_path(XPub::from_str(input)?, p)?
-        } else {
-            XPub::from_str(input)?
-        };
-        Ok((xpub, None))
-    } else {
-        let derivation_path = if let Some(p) = path {
-            DerivationPath::from_str(&format!("m{}", p))?
-        } else {
-            DerivationPath::default()
-        };
-        let xprv = XPrv::derive_from_path(hex_to_bytes(input)?, &derivation_path)?;
-        let xpub = xprv.public_key();
-        Ok((xpub, Some(xprv)))
+    match ExtendedKey::from_str(input) {
+        Ok(extended_key) => {
+            if extended_key.prefix.is_private() {
+                let xprv = if let Some(p) = path {
+                    derive_xprv_from_path(XPrv::try_from(extended_key)?, p)?
+                } else {
+                    XPrv::try_from(extended_key)?
+                };
+                let xpub = xprv.public_key();
+                Ok((xpub, Some(xprv)))
+            } else if extended_key.prefix.is_public() {
+                let xpub = if let Some(p) = path {
+                    derive_xpub_from_path(XPub::try_from(extended_key)?, p)?
+                } else {
+                    XPub::try_from(extended_key)?
+                };
+                Ok((xpub, None))
+            } else {
+                return Err(Bip380Error::InvalidInput(
+                    "Invalid key type: neither xpub nor xprv".to_string(),
+                ));
+            }
+        }
+        // If the input is not a valid xpub/xprv, try to derive from seed
+        Err(_) => {
+            let derivation_path = if let Some(p) = path {
+                DerivationPath::from_str(&format!("m{}", p))?
+            } else {
+                DerivationPath::default()
+            };
+            let xprv = XPrv::derive_from_path(hex_to_bytes(input)?, &derivation_path)?;
+            let xpub = xprv.public_key();
+            Ok((xpub, Some(xprv)))
+        }
     }
 }
 
