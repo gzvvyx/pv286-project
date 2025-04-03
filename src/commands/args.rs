@@ -101,10 +101,10 @@ impl KeyExpressionArgs {
     pub fn parse(args: &[String]) -> Result<Self, Bip380Error> {
         check_for_help(args)?;
 
-        let mut args_iter = args.iter().peekable();
+        let args_iter = args.iter();
         let mut input: Option<InputSource> = None;
 
-        while let Some(arg) = args_iter.next() {
+        for arg in args_iter {
             match arg.as_str() {
                 "-" => {
                     // Handle stdin input

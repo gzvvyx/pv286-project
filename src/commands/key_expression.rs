@@ -1,12 +1,12 @@
 use regex::Regex;
 use std::io::BufRead;
+use std::str::FromStr;
 
 use crate::commands::args::{InputSource, KeyExpressionArgs};
-use crate::commands::derive_key::derive_keys_from;
 use crate::error::Bip380Error;
-use crate::utils::hex_to_bytes;
 
 use base58::FromBase58;
+use bip32::ExtendedKey;
 use sha2::{Digest, Sha256};
 
 pub fn handle_key_expression(args: KeyExpressionArgs) -> Result<(), Bip380Error> {
@@ -25,12 +25,13 @@ pub fn handle_key_expression(args: KeyExpressionArgs) -> Result<(), Bip380Error>
                 if value.is_empty() {
                     continue; // Ignore empty lines
                 }
-                let _ = evaulate_expression_key(&value)?;
+                let _ = evaluate_expression_key(&value)?;
+
                 print_expression_key(&value);
             }
         }
         InputSource::Cli(value) => {
-            let _ = evaulate_expression_key(&value)?;
+            let _ = evaluate_expression_key(&value)?;
             print_expression_key(&value);
         }
     };
@@ -44,108 +45,106 @@ fn print_expression_key(expr: &str) {
 
 fn create_key_regex() -> Regex {
     Regex::new(
-        r"(?x)
+        r"(?x)  # Enable verbose mode with whitespace and comments
             ^
-            # Optional key origin
+            
+            # [Optional] Key origin information (BIP-380)
             (?P<origin>\[
-                ([0-9a-fA-F]{8})((?:/\d+(h|')?)*)
-            \])?
+                # Exactly 8 hex chars for fingerprint (BIP-380: 8 hex characters)
+                (?:[0-9a-fA-F]{8})
+                
+                # [Optional] Derivation path (BIP-380: /NUM or /NUMh path elements)
+                (?:(?:/\d+[hH']?)*)  # Supports h, H, or ' for hardened derivation
+            \])?  # Closing bracket (entire origin is optional)
             
-            # The actual key
-            (?P<key>
-                # Hex public key (compressed or uncompressed)
-                (?:0[2-3][0-9a-fA-F]{64}|04[0-9a-fA-F]{128})
+            # The actual key (BIP-380: public or private key)
+            (?:
+                # Hex public key (BIP-380: 66 hex chars (02/03) or 130 chars (04))
+                (?P<pub_key>
+                    0[2-3][0-9a-fA-F]{64}  # Compressed public key
+                    |
+                    04[0-9a-fA-F]{128}      # Uncompressed public key
+                )
                 |
-                # WIF private key (compressed or uncompressed)
-                [5KL][1-9A-HJ-NP-Za-km-z]{50,51}
+                # WIF private key (BIP-380: WIF encoded private key)
+                (?P<wif_key>
+                    [5KL][1-9A-HJ-NP-Za-km-z]{50,51}  # Base58 encoded
+                )
                 |
-                # xpub/xprv extended key
-                [tx]prv[a-km-zA-HJ-NP-Z1-9]{107,108}|[tx]pub[a-km-zA-HJ-NP-Z1-9]{107,108}
+                # Extended key (BIP-380: xpub or xprv encoded key)
+                (?P<ext_key>
+                    xprv[a-km-zA-HJ-NP-Z1-9]{107,108}  # Extended private
+                    |
+                    xpub[a-km-zA-HJ-NP-Z1-9]{107,108}  # Extended public
+                )
+                # [Optional] Derivation path (BIP-380: derivation steps after extended key)
+                (?P<derivation_path>
+                    (?:/\d+[hH']?)*       # Standard steps with h/H/' hardening
+                    (?:/(?:\*[hH']?|\*))? # Wildcard: /* /*h /*H /*'
+                )?
             )
-            
-            # Optional derivation path (named capture)
-            (?P<derivation_path>(?:/\d+h?)*)
-            
-            # Optional final wildcard (named capture)
-            (?P<wildcard>/\*h?)?
             $
             ",
     )
     .expect("Regex failed to compile")
 }
 
-fn evaulate_expression_key(expr: &str) -> Result<&str, Bip380Error> {
+fn evaluate_expression_key(expr: &str) -> Result<&str, Bip380Error> {
     let re = create_key_regex();
 
-    if let Some(captures) = re.captures(expr) {
-        if let Some(key) = captures.name("key").map(|k| k.as_str()) {
-            if !(key.starts_with("xprv") || key.starts_with("xpub"))
-                && (captures
-                    .name("derivation_path")
-                    .is_some_and(|deriv_path| !deriv_path.as_str().is_empty())
-                    || captures
-                        .name("wildcard")
-                        .is_some_and(|wildcard| !wildcard.as_str().is_empty()))
-            {
-                return Err(Bip380Error::InvalidInput(format!(
-                    "Derivation path is not allowed for non-extended keys: {}",
-                    expr
-                )));
-            }
+    let captures = re
+        .captures(expr)
+        .ok_or_else(|| Bip380Error::InvalidInput(format!("Invalid expression format: {}", expr)))?;
 
-            evaulate_key(key)
-        } else {
-            Err(Bip380Error::InvalidInput(format!(
-                "Invalid key format: {}",
-                expr
-            )))
-        }
+    // Double-check, we dont trust regex
+    if let Some(pub_key) = captures.name("pub_key") {
+        evaluate_pubkey(pub_key.as_str())
+    } else if let Some(wif_key) = captures.name("wif_key") {
+        evaluate_wif_key(wif_key.as_str())
+    } else if let Some(ext_key) = captures.name("ext_key") {
+        evaluate_ext_key(ext_key.as_str())
     } else {
+        // Should be unreachable due to regex
         Err(Bip380Error::InvalidInput(format!(
-            "Invalid expression format: {}",
+            "Invalid key format: {}",
             expr
         )))
     }
 }
 
-fn evaulate_key(key: &str) -> Result<&str, Bip380Error> {
-    match hex_to_bytes(key) {
-        Ok(bytes) => {
-            if bytes.len() == 33 && (bytes[0] == 0x02 || bytes[0] == 0x03) {
-                Ok(key)
-            } else if bytes.len() == 65 && bytes[0] == 0x04 {
-                Ok(key)
-            } else {
-                Err(Bip380Error::InvalidInput(format!(
-                    "Invalid hex key format: {}",
-                    key
-                )))
-            }
-        }
-        Err(_) => {
-            // WIF or extended priv/pub key
-            if key.starts_with("xprv") || key.starts_with("xpub") {
-                // BIP32 extended key (xprv/xpub)
-                match derive_keys_from(key, &None) {
-                    Ok(_) => Ok(key),
-                    Err(_) => Err(Bip380Error::InvalidInput(format!(
-                        "Invalid extended key format: {}",
-                        key
-                    ))),
-                }
-            } else {
-                let priv_key = wif_to_private(key)?;
-                // Valid WIF key (32-byte or 33-byte compressed)
-                if priv_key.len() == 32 || (priv_key.len() == 33 && priv_key.ends_with(&[0x01])) {
-                    Ok(key)
-                } else {
-                    Err(Bip380Error::InvalidInput(format!(
-                        "Invalid key format: {}",
-                        key
-                    )))
-                }
-            }
-        }
+fn evaluate_pubkey(key: &str) -> Result<&str, Bip380Error> {
+    if (key.len() == 66 && (key.starts_with("02") || key.starts_with("03")))
+        || (key.len() == 130 && key.starts_with("04"))
+    {
+        Ok(key)
+    } else {
+        Err(Bip380Error::InvalidInput(format!(
+            "Invalid public key format: {}",
+            key
+        )))
+    }
+}
+
+fn evaluate_wif_key(key: &str) -> Result<&str, Bip380Error> {
+    let priv_key = wif_to_private(key)?;
+    // Valid WIF key (32-byte or 33-byte compressed)
+    if priv_key.len() == 32 || (priv_key.len() == 33 && priv_key.ends_with(&[0x01])) {
+        Ok(key)
+    } else {
+        Err(Bip380Error::InvalidInput(format!(
+            "Invalid key format: {}",
+            key
+        )))
+    }
+}
+
+fn evaluate_ext_key(key: &str) -> Result<&str, Bip380Error> {
+    match ExtendedKey::from_str(key) {
+        Ok(_) => Ok(key),
+        Err(_) => Err(Bip380Error::InvalidInput(format!(
+            "Invalid extended key format: {}",
+            key
+        ))),
     }
 }
 
@@ -166,7 +165,7 @@ fn wif_to_private(wif: &str) -> Result<Vec<u8>, Bip380Error> {
     let checksum = &bytes[bytes.len() - 4..];
 
     let hash = Sha256::digest(&bytes[..bytes.len() - 4]);
-    let hash = Sha256::digest(&hash);
+    let hash = Sha256::digest(hash);
     let checksum_calculated = &hash[..4];
 
     if checksum != checksum_calculated {
@@ -183,12 +182,12 @@ fn wif_to_private(wif: &str) -> Result<Vec<u8>, Bip380Error> {
 mod tests {
     use super::*;
 
-    fn test_good_evaulate_key_expression(input: &str) -> bool {
-        evaulate_expression_key(input).is_ok()
+    fn test_good_evaluate_key_expression(input: &str) -> bool {
+        evaluate_expression_key(input).is_ok()
     }
 
-    fn test_bad_evaulate_key_expression(input: &str) -> bool {
-        evaulate_expression_key(input).is_err()
+    fn test_bad_evaluate_key_expression(input: &str) -> bool {
+        evaluate_expression_key(input).is_err()
     }
 
     macro_rules! good_tests {
@@ -196,7 +195,7 @@ mod tests {
             $(
                 #[test]
                 fn $name() {
-                    assert!(test_good_evaulate_key_expression($input));
+                    assert!(test_good_evaluate_key_expression($input));
                 }
             )*
         };
@@ -207,7 +206,7 @@ mod tests {
             $(
                 #[test]
                 fn $name() {
-                    assert!(test_bad_evaulate_key_expression($input));
+                    assert!(test_bad_evaluate_key_expression($input));
                 }
             )*
         };
@@ -229,6 +228,7 @@ mod tests {
         xprv_with_origin: "[deadbeef/0h/1h/2h]xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc",
         xprv_with_derivation: "[deadbeef/0h/1h/2h]xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc/3/4/5",
         xprv_with_derivation_children: "[deadbeef/0h/1h/2h]xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc/3/4/5/*",
+        valid_hardened_indicators_caps_capital_h: "[deadbeef/0H/0H/0H]0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600",
     }
 
     bad_tests! {
@@ -237,7 +237,6 @@ mod tests {
         short_fingerprint: "[deadbef/0h/0h/0h]0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600",
         long_fingerprint: "[deadbeeef/0h/0h/0h]0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600",
         invalid_hardened_indicators_f: "[deadbeef/0f/0f/0f]0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600",
-        invalid_hardened_indicators_caps_capital_h: "[deadbeef/0H/0H/0H]0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600",
         invalid_hardened_indicators_neg: "[deadbeef/-0/-0/-0]0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600",
         privkey_with_derivation: "L4rK1yDtCWekvXuE6oXD9jCYfFNV2cWRpVuPLBcCU2z8TrisoyY1/0",
         privkey_with_derivation_children: "L4rK1yDtCWekvXuE6oXD9jCYfFNV2cWRpVuPLBcCU2z8TrisoyY1/*",
