@@ -106,7 +106,7 @@ impl KeyExpressionArgs {
 
         for arg in args_iter {
             match arg.as_str() {
-                "-" => {
+                "-" if input.is_none() => {
                     // Handle stdin input
                     input = Some(InputSource::Stdin);
                 }
