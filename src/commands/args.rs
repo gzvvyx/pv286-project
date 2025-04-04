@@ -127,7 +127,9 @@ impl KeyExpressionArgs {
 
         // Validate we got required input
         let input = input.ok_or_else(|| {
-            Bip380Error::MissingArgument("derive-key requires a seed, xprv, or xpub".into())
+            Bip380Error::MissingArgument(
+                "key-expression requires an expression or stdin flag".into(),
+            )
         })?;
 
         Ok(Self { input })

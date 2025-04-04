@@ -143,7 +143,6 @@ mod tests {
         );
     }
 
-    // TODO double check
     fn test_stdin_multiline_valid_inputs_followed_by_invalid(
         valid_inputs: &[&str],
         invalid_inputs: &[&str],
@@ -164,7 +163,6 @@ mod tests {
         );
     }
 
-    // TODO double check
     fn test_stdin_multiline_valid_inputs_with_invalid_in_middle(
         valid_inputs: &[&str],
         invalid_inputs: &[&str],
