@@ -1,80 +1,79 @@
 #[cfg(test)]
 mod tests {
+    use std::str::FromStr;
+
+    use crate::consts::{
+        INVALID_SEEDS, INVALID_XPRVS, INVALID_XPUBS, VALID_SEEDS, VALID_XPRVS, VALID_XPUBS,
+    };
     use crate::e2e::helpers::{assert_exact_output, assert_failure, assert_success, run};
 
-    const VALID_SEEDS: [(&str, &str); 5] = [
-        (
-            "000102030405060708090a0b0c0d0e0f", // No spaces
-            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
-        ),
-        (
-            "00 0102030405060708090a0b0c0d0e0f", // Single space
-            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
-        ),
-        (
-            "00   01\t02030405060708090a0b0c0d0e0f", // Mixed spaces and tabs
-            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
-        ),
-        (
-            "00 0102030405060708090A0B0c0d0E0F",
-            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
-        ),
-        (
-            "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542", // 64-byte seed
-            "xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB:xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U"
-        ),
-    ];
+    use bip32::{DerivationPath, Prefix};
+    use proptest::prelude::*;
+    use proptest::string::string_regex;
 
-    const INVALID_SEEDS: [&str; 8] = [
-        // Non-hex characters
-        "invalid_seed",
-        "00g102030405060708090a0b0c0d0e0f",
-        // Wrong length
-        "00",                             // Too short (1 byte)
-        "000102030405060708090a0b0c0d0e", // 15 bytes
-        // 65+ bytes case removed since assignment says 512-bit (64-byte) max is valid
+    fn bip32_derivation_path_strategy() -> impl Strategy<Value = String> {
+        // Strategy for each path component: [0-9]+(')?
+        let component = prop_oneof![
+            // Hardened (with apostrophe)
+            (1..=0x7FFFFFFFu32).prop_map(|n| format!("{}'", n)),
+            // Normal (without apostrophe)
+            (0..=0x7FFFFFFFu32).prop_map(|n| n.to_string()),
+        ];
 
-        // Invalid whitespace/formatting
-        "00\r0102030405060708090a0b0c0d0e0f", // Contains carriage return
-        "00\n0102030405060708090a0b0c0d0e0f", // Contains newline in middle
-        "00 01 02-03 04 05",                  // Hyphen separator
-        // From assignment's invalid examples
-        "00\r0102030405060708090a0b0c0d0e0f", // \r in middle
-    ];
+        // Generate 1 to 5 components and join with "/"
+        prop::collection::vec(component, 1..=5)
+            .prop_map(|components| format!("/{}", components.join("/")))
+    }
 
-    const VALID_XPRVS: [(&str, &str); 1] = [
-    (
-        "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi",
-        "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
-    ),
-    ];
+    fn valid_bip32_seed_strategy() -> impl Strategy<Value = String> {
+        // BIP32 seeds are 16-64 bytes, represented as 32-128 hex chars
+        // We ensure even length to maintain byte alignment
+        prop_oneof![
+            // 16 bytes (128 bits) - minimum size
+            string_regex("[0-9a-fA-F]{32}").unwrap(),
+            // 32 bytes (256 bits) - common size
+            string_regex("[0-9a-fA-F]{64}").unwrap(),
+            // 64 bytes (512 bits) - maximum size
+            string_regex("[0-9a-fA-F]{128}").unwrap(),
+        ]
+    }
 
-    const INVALID_XPRVS: [&str; 4] = [
-        "invalid_xprv",
-        // Non-hex characters
-        "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHiG",
-        // Wrong length
-        "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMP", // 63 bytes
-        // Invalid whitespace/formatting
-        "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPP qjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi", // Space in middle
-    ];
+    fn invalid_bip32_seed_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![
+            // Too short (odd length)
+            string_regex("[0-9a-fA-F]{1,31}").unwrap(),
+            // Too short (even length but less than 32 chars)
+            string_regex("[0-9a-fA-F]{2,30}").unwrap(),
+            // Too long
+            string_regex("[0-9a-fA-F]{130,256}").unwrap(),
+            // Invalid characters
+            string_regex("[g-zG-Z]+").unwrap(),
+            // Correct length but odd number of hex chars (invalid byte alignment)
+            (16..=64).prop_flat_map(|byte_len| {
+                let char_len = byte_len * 2 - 1; // Make odd
+                string_regex(&format!("[0-9a-fA-F]{{{}}}", char_len)).unwrap()
+            }),
+            // Mix of valid and invalid
+            string_regex("[0-9a-fA-F]{10}[g-zG-Z]{10}[0-9a-fA-F]{10}").unwrap(),
+        ]
+    }
 
-    const VALID_XPUBS: [(&str, &str); 1] = [
-        (
-            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8",
-            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:"
-        ),
-    ];
+    fn expected_output_from_seed(seed: &str, path: Option<&str>) -> String {
+        let derivation_path = if let Some(p) = path {
+            DerivationPath::from_str(&format!("m{}", p)).unwrap()
+        } else {
+            DerivationPath::default()
+        };
+        let xprv =
+            bip32::XPrv::derive_from_path(hex::decode(seed).unwrap(), &derivation_path).unwrap();
+        let xpub = xprv.public_key();
 
-    const INVALID_XPUBS: [&str; 4] = [
-        "invalid_xpub",
-        // Non-hex characters
-        "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8G",
-        // Wrong length
-        "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet", // 63 bytes
-        // Invalid whitespace/formatting
-        "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2 gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8", // Space in middle
-    ];
+        format!(
+            "{}:{}",
+            xpub.to_string(Prefix::XPUB).as_str(),
+            xprv.to_string(Prefix::XPRV).as_str()
+        )
+    }
 
     fn test_value_valid_inputs(valid_inputs: &[(&str, &str)]) {
         for (input, expected) in valid_inputs {
@@ -198,6 +197,67 @@ mod tests {
     }
 
     // --- Seeds ---
+
+    proptest! {
+        #[test]
+        fn test_prop_valid_derivation_paths(path in bip32_derivation_path_strategy()) {
+            let output = run(&["derive-key", VALID_SEEDS[0].0, "--path", &path], None);
+            assert_success(&output);
+
+            // Verify output is a valid derived key
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(stdout.trim(), expected_output_from_seed(VALID_SEEDS[0].0, Some(&path)));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_valid_seeds(seed in valid_bip32_seed_strategy()) {
+            let output = run(&["derive-key", &seed], None);
+            assert_success(&output);
+
+            // Verify output is a valid derived key
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(stdout.trim(), expected_output_from_seed(&seed, None));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_invalid_seeds(seed in invalid_bip32_seed_strategy()) {
+            let output = run(&["derive-key", &seed], None);
+            assert_failure(&output);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_seed_case_insensitivity(seed in valid_bip32_seed_strategy()) {
+            // Convert to mixed case
+            let mixed_case_seed: String = seed.chars()
+                .enumerate()
+                .map(|(i, c)| if i % 2 == 0 { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() })
+                .collect();
+
+            let output = run(&["derive-key", &mixed_case_seed], None);
+            assert_success(&output);
+
+            // Verify output matches lowercase version
+            let lowercase_output = run(&["derive-key", &seed.to_lowercase()], None);
+            assert_success(&lowercase_output);
+
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let lowercase_stdout = String::from_utf8_lossy(&lowercase_output.stdout);
+
+            assert_eq!(
+                stdout,
+                lowercase_stdout,
+                "Mixed case seed should produce same output as lowercase version"
+            );
+
+            assert_eq!(stdout.trim(), expected_output_from_seed(&seed, None));
+        }
+    }
 
     #[test]
     fn test_value_valid_seeds() {
