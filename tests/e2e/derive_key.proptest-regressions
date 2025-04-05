@@ -5,3 +5,5 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 032be7cdc7d8fb5045e77217a70ce549e98fdd27ca157e857a8458595576e31d # shrinks to path = "0"
+cc 07e733ac85ecc34d493f0a37b1946f99e139ecd27f3eb40f1cc71596bcdaf6b3 # shrinks to seed = "a\tA\ta\ta\tA\ta\tA\ta\t0 a\t0 a\tA\ta\t0 A\ta\ta\ta\t0 0 a\t0 A\t0 A\tA\ta\t0 0 a\ta\tA\ta\ta\t0 a\tA\ta\t0 A\t0 A\t0 a\tA\t0 A\ta\t0 a\tA\ta\t0 A\t0 a\t0 0 A\t0 0 A\t0 "
+cc c6ba46e9ce0f419a29a9c62a572878f6d406d2d498f56d2cdfba013c0ea50558 # shrinks to seed = "0 0 0 A\ta\ta\t0 a\t0 a\tA\ta\ta\ta\tA\t0 A\tA\ta\tA\t0 A\t0 A\t0 A\ta\ta\ta\t0 0 0 0 A\ta\tA\ta\tA\ta\t0 A\ta\t0 A\t0 a\tA\ta\ta\t0 0 0 A\ta\ta\t0 0 A\tA\ta\tA\t0 a\t0 "
