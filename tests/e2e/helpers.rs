@@ -9,7 +9,7 @@ pub fn get_target_bin_path() -> PathBuf {
 }
 
 pub fn run(args: &[&str], stdin_input: Option<&str>) -> Output {
-    let mut cmd = Command::new("target/debug/bip380");
+    let mut cmd = Command::new(get_target_bin_path());
     cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
