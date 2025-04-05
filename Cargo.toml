@@ -8,3 +8,7 @@ base58 = "0.2.0"
 bip32 = "0.5.3"
 regex = "1.11.1"
 sha2 = "0.10.8"
+
+[dev-dependencies]
+hex = "0.4.3"
+proptest = "1.6.0"
