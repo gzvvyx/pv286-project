@@ -18,6 +18,7 @@ stages:
   - build
   - lint
   - test
+  - release
 
 build:
   stage: build
@@ -42,3 +43,30 @@ test:
   stage: test
   script:
     - cargo test --verbose
+
+release:
+  stage: release
+  rules:
+    # tag on protected default branch
+    - if: '$CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+      when: always
+    - when: never
+  script:
+    - apt-get update && apt-get install -y jq
+    - export BINARY_NAME=$(cargo read-manifest | jq -r '.name')
+    - cargo build --release --verbose
+    - mkdir -p release
+    - cp target/release/$BINARY_NAME release/
+    - cp README.md release/
+  artifacts:
+    paths:
+      - release/
+    expire_in: 1 month
+  release:
+    tag_name: "$CI_COMMIT_TAG"
+    name: "Release $CI_COMMIT_TAG"
+    description: "Automated release for tag $CI_COMMIT_TAG"
+    assets:
+      links:
+        - name: "Download release archive"
+          url: "$CI_PROJECT_URL/-/jobs/$CI_JOB_ID/artifacts/file/release/"
