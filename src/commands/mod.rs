@@ -1,10 +1,12 @@
 mod args;
 mod derive_key;
+mod key_expression;
 
 use crate::commands::args::{
     check_for_help, DeriveKeyArgs, KeyExpressionArgs, ScriptExpressionArgs,
 };
 use crate::commands::derive_key::handle_derive_key;
+use crate::commands::key_expression::handle_key_expression;
 use crate::error::Bip380Error;
 
 enum Command {
@@ -45,15 +47,6 @@ fn parse_command(args: &[String]) -> Result<Command, Bip380Error> {
             "No sub-command provided".to_string(),
         )),
     }
-}
-
-// TODO move to its own file
-fn handle_key_expression(args: KeyExpressionArgs) -> Result<(), Bip380Error> {
-    println!(
-        "[PLACEHOLDER] Handling key-expression with args: {:?}",
-        args
-    );
-    Ok(())
 }
 
 // TODO move to its own file
