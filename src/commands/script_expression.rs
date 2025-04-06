@@ -38,12 +38,19 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
             InputSource::Stdin => Ok("checksum".to_string()),
             InputSource::Cli(expression) => {
                 println!("expr: {:?}", expression);
-                match expression_syntax_check(expression.clone()) {
+                // extract script part
+                let script_expr = expression.split("#");
+                let (script, checksum) = match expression.clone().split_once('#') {
+                    Some((script, checksum)) => (script.to_string(), Some(checksum)),
+                    None => (expression.clone(), None),
+                };
+                println!("script {:?} og expression {:?}", script, expression);
+                match expression_syntax_check(script.clone()) {
                     Ok(_) => {}
-                    Err(_) => {}
+                    Err(err_msg) => return Err(err_msg),
                 };
                 match method {
-                    Method::ComputeCheckSum => compute_checksum(expression),
+                    Method::ComputeCheckSum => compute_checksum(script.clone()),
                     Method::VerifyCheckSum => verify_checksum(expression),
                 }
             }
@@ -54,19 +61,44 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
 }
 
 fn expression_syntax_check(expression: String) -> Result<(), Bip380Error> {
-    println!("Mocked syntax check for expression {:?}", expression);
-    Ok(())
+    match is_valid_expr(&expression) {
+        Ok(result) => Ok(()),
+        Err(message) => Err(Bip380Error::InvalidInput(message)),
+    }
 }
 
-fn compute_checksum(expression: String) -> Result<String, ()> {
-    Ok(checksum(expression))
+fn compute_checksum(expression: String) -> Result<String, Bip380Error> {
+    println!("{:?}", calculate_checksum(expression.clone()));
+    Ok(calculate_checksum(expression))
 }
 
-fn verify_checksum(expression: String) -> Result<String, ()> {
-    Ok(checksum(expression))
+fn verify_checksum(expression: String) -> Result<String, Bip380Error> {
+    let (script, input_checksum) = match expression.clone().split_once('#') {
+        Some((script, input_checksum)) => (script.to_string(), input_checksum.to_string()),
+        None => (expression.clone(), "".to_string()),
+    };
+
+    let new_checksum = calculate_checksum(script);
+    println!("new checksum {:?}", new_checksum);
+    let new_checksum = match new_checksum.clone().split_once('#') {
+        Some((_, new_checksum)) => (new_checksum.to_string()),
+        None => ("".to_string()),
+    };
+
+    println!("new checksum {:?}", new_checksum.clone());
+
+    if new_checksum == input_checksum {
+        println!("OK");
+        Ok("OK".to_string())
+    } else {
+        println!("Error invalid checksum");
+        Err(Bip380Error::InvalidInput(
+            "Error: invalid checksum".to_string(),
+        ))
+    }
 }
 
-fn checksum(input: String) -> String {
+fn calculate_checksum(input: String) -> String {
     let charset: Vec<char> = "0123456789()[],'/*abcdefgh@:$%{}
     IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~
     ijklmnopqrstuvwxyzABCDEFGH`#\"\\ "
@@ -89,7 +121,10 @@ fn checksum(input: String) -> String {
 
     println!("checksum created {:?}", descsum_create(&input));
 
-    input.to_string()
+    match descsum_create(&input) {
+        Some(output) => output.to_string(),
+        None => "None".to_string(),
+    }
 }
 fn descsum_create(s: &str) -> Option<String> {
     let mut symbols = descsum_expand(s)?;
@@ -179,4 +214,74 @@ fn descsum_check(s: &str) -> bool {
     }
 
     descsum_polymod(&symbols) == 1
+}
+
+/// Expression syntax parser
+fn is_valid_expr(expr: &str) -> Result<(), String> {
+    let expr = expr.replace(" ", "");
+
+    if let Some(inner) = expr.strip_prefix("pk(").and_then(|s| s.strip_suffix(")")) {
+        return check_key(inner);
+    }
+    if let Some(inner) = expr.strip_prefix("pkh(").and_then(|s| s.strip_suffix(")")) {
+        return check_key(inner);
+    }
+    if let Some(inner) = expr.strip_prefix("raw(").and_then(|s| s.strip_suffix(")")) {
+        return check_hex(inner);
+    }
+    if let Some(inner) = expr.strip_prefix("sh(").and_then(|s| s.strip_suffix(")")) {
+        return is_valid_expr(inner);
+    }
+    if let Some(inner) = expr
+        .strip_prefix("multi(")
+        .and_then(|s| s.strip_suffix(")"))
+    {
+        return check_multi(inner);
+    }
+
+    Err("Unknown or invalid expression".into())
+}
+
+fn check_key(s: &str) -> Result<(), String> {
+    if s.contains(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')') {
+        Err("Invalid key syntax".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn check_hex(s: &str) -> Result<(), String> {
+    let mut hex_chars = s.chars().filter(|c| !c.is_whitespace());
+    if hex_chars.clone().count() == 0 {
+        return Err("Empty hex".into());
+    }
+    if hex_chars.all(|c| c.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("Invalid hex characters".into())
+    }
+}
+
+fn check_multi(s: &str) -> Result<(), String> {
+    let parts: Vec<&str> = s.split(',').map(str::trim).collect();
+    if parts.len() < 2 {
+        return Err("multi() must have k and at least one key".into());
+    }
+
+    let k = usize::from_str(parts[0]).map_err(|_| "Invalid k in multi()".to_string())?;
+    let keys = &parts[1..];
+
+    if keys.len() < k {
+        return Err(format!(
+            "multi(): k={} but only {} keys provided",
+            k,
+            keys.len()
+        ));
+    }
+
+    for key in keys {
+        check_key(key)?;
+    }
+
+    Ok(())
 }
