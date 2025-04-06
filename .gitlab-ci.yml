@@ -48,7 +48,6 @@ release_build:
   stage: release
   image: rust:bullseye
   rules:
-    # on protected tag
     - if: $CI_COMMIT_TAG
       when: always
     - when: never
@@ -59,9 +58,12 @@ release_build:
     - mkdir -p release
     - cp target/release/$BINARY_NAME release/
     - cp README.md release/
+    - echo "RELEASE_BINARY_URL=$CI_PROJECT_URL/-/jobs/$CI_JOB_ID/artifacts/raw/release/$BINARY_NAME" > release.env
   artifacts:
     paths:
       - release/
+    reports:
+      dotenv: release.env
     expire_in: 1 month
 
 gitlab_release:
@@ -71,10 +73,10 @@ gitlab_release:
     - job: release_build
       artifacts: true
   rules:
-    # on protected tag
     - if: '$CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"'
       when: always
     - when: never
+  before_script: [] # Override default before_script with an empty array
   script:
     - echo "Running GitLab Release job for $CI_COMMIT_TAG"
   release:
@@ -83,5 +85,5 @@ gitlab_release:
     description: "Automated release for tag $CI_COMMIT_TAG"
     assets:
       links:
-        - name: "Download release"
-          url: "$CI_PROJECT_URL/-/jobs/$CI_JOB_ID/artifacts/file/release/"
+        - name: "Download binary"
+          url: "$RELEASE_BINARY_URL"
