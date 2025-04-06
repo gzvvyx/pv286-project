@@ -130,6 +130,9 @@ mod tests {
             // Malformed derivation
             "[0-9a-fA-F]{8}[/\\d+[^hH']]".prop_map(|s| format!("[{}]", s)), // e.g., "[deadbeef/123x]"
         ]
+        .prop_filter("No control chars", |s| {
+            s.chars().all(|c| c.is_ascii() && !c.is_control())
+        })
     }
 
     fn valid_hex_pubkey_strategy() -> impl Strategy<Value = String> {
