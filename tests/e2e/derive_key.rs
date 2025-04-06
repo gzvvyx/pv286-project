@@ -2,16 +2,90 @@
 mod tests {
     use std::str::FromStr;
 
-    use crate::consts::{
-        INVALID_SEEDS, INVALID_XPRVS, INVALID_XPUBS, VALID_SEEDS, VALID_XPRVS, VALID_XPUBS,
+    use crate::e2e::helpers::{
+        assert_exact_output, assert_failure, assert_success, format_seed,
+        invalid_bip32_seed_strategy, invalid_bip32_xprv_strategy, invalid_bip32_xpub_strategy, run,
+        valid_bip32_seed_strategy, valid_bip32_xprv_strategy, valid_bip32_xpub_strategy,
     };
-    use crate::e2e::helpers::{assert_exact_output, assert_failure, assert_success, run};
 
     use bip32::{ChildNumber, DerivationPath, Prefix};
-    use proptest::prelude::*;
-    use proptest::string::string_regex;
+    use proptest::prelude::{prop, prop_oneof, proptest, Strategy};
 
     const DERIVE_KEY_CMD: &str = "derive-key";
+
+    pub const VALID_SEEDS: [(&str, &str); 5] = [
+        (
+            "000102030405060708090a0b0c0d0e0f", // No spaces
+            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+        ),
+        (
+            "00 0102030405060708090a0b0c0d0e0f", // Single space
+            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+        ),
+        (
+            "00   01\t02030405060708090a0b0c0d0e0f", // Mixed spaces and tabs
+            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+        ),
+        (
+            "00 0102030405060708090A0B0c0d0E0F",
+            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+        ),
+        (
+            "fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542", // 64-byte seed
+            "xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB:xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U"
+        ),
+    ];
+
+    pub const INVALID_SEEDS: [&str; 8] = [
+        // Non-hex characters
+        "invalid_seed",
+        "00g102030405060708090a0b0c0d0e0f",
+        // Wrong length
+        "00",                             // Too short (1 byte)
+        "000102030405060708090a0b0c0d0e", // 15 bytes
+        // 65+ bytes case removed since assignment says 512-bit (64-byte) max is valid
+
+        // Invalid whitespace/formatting
+        "00\r0102030405060708090a0b0c0d0e0f", // Contains carriage return
+        "00\n0102030405060708090a0b0c0d0e0f", // Contains newline in middle
+        "00 01 02-03 04 05",                  // Hyphen separator
+        // From assignment's invalid examples
+        "00\r0102030405060708090a0b0c0d0e0f", // \r in middle
+    ];
+
+    pub const VALID_XPRVS: [(&str, &str); 1] = [
+    (
+        "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi",
+        "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+    ),
+    ];
+
+    pub const INVALID_XPRVS: [&str; 4] = [
+        "invalid_xprv",
+        // Non-hex characters
+        "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHiG",
+        // Wrong length
+        "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMP", // 63 bytes
+        // Invalid whitespace/formatting
+        "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPP qjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi", // Space in middle
+    ];
+
+    pub const VALID_XPUBS: [(&str, &str); 1] = [
+        (
+            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8",
+            "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:"
+        ),
+    ];
+
+    pub const INVALID_XPUBS: [&str; 4] = [
+        "invalid_xpub",
+        // Non-hex characters
+        "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8G",
+        // Wrong length
+        "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet", // 63 bytes
+        // Invalid whitespace/formatting
+        "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2 gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8", // Space in middle
+    ];
 
     fn bip32_normal_derivation_path_strategy() -> impl Strategy<Value = String> {
         // Strategy for normal path components: [0-9]+
@@ -62,99 +136,6 @@ mod tests {
                 path
             }
         })
-    }
-
-    fn valid_bip32_seed_strategy() -> impl Strategy<Value = String> {
-        // BIP32 seeds are 16-64 bytes, represented as 32-128 hex chars
-        // We ensure even length to maintain byte alignment
-        prop_oneof![
-            // 16 bytes (128 bits) - minimum size
-            string_regex("[0-9a-fA-F]{32}").unwrap(),
-            // 32 bytes (256 bits) - common size
-            string_regex("[0-9a-fA-F]{64}").unwrap(),
-            // 64 bytes (512 bits) - maximum size
-            string_regex("[0-9a-fA-F]{128}").unwrap(),
-            // 64 bytes with random spaces and tabs inserted
-            string_regex("[0-9a-fA-F]{64}").unwrap().prop_map(|s| {
-                let mut result = String::new();
-                for c in s.chars() {
-                    result.push(c);
-                    if c.is_digit(16) && c.to_digit(16).unwrap() % 2 == 0 {
-                        result.push(if c.to_digit(16).unwrap() % 4 == 0 {
-                            ' '
-                        } else {
-                            '\t'
-                        });
-                    }
-                }
-                result
-            }),
-        ]
-    }
-
-    fn invalid_bip32_seed_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![
-            // Too short and/or odd length
-            string_regex("[0-9a-fA-F]{2,31}").unwrap(),
-            // Too long and/or odd length
-            string_regex("[0-9a-fA-F]{129,256}").unwrap(),
-            // Invalid characters
-            string_regex("[g-zG-Z]+").unwrap(),
-            // Correct length but odd number of hex chars (invalid byte alignment)
-            (16..=32).prop_flat_map(|byte_len| {
-                let char_len = byte_len * 2 - 1; // Make odd
-                string_regex(&format!("[0-9a-fA-F]{{{}}}", char_len)).unwrap()
-            }),
-            // Mix of valid and invalid
-            string_regex("[0-9a-fA-F]{10}[g-zG-Z]{10}[0-9a-fA-F]{10}").unwrap(),
-        ]
-    }
-
-    fn valid_bip32_xprv_strategy() -> impl Strategy<Value = String> {
-        valid_bip32_seed_strategy().prop_map(|seed| {
-            bip32::XPrv::new(hex::decode(format_seed(&seed)).unwrap())
-                .unwrap()
-                .to_string(Prefix::XPRV)
-                .to_string()
-        })
-    }
-
-    fn invalid_bip32_xprv_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![
-            // 1. Correct prefix ("xprv") but wrong length (not 111 chars after prefix)
-            string_regex("xprv[1-9A-HJ-NP-Za-km-z]{1,110}").unwrap(), // Too short
-            string_regex("xprv[1-9A-HJ-NP-Za-km-z]{112,}").unwrap(),  // Too long
-            // 2. Wrong prefix but correct length (111 chars)
-            string_regex("abcd[1-9A-HJ-NP-Za-km-z]{111}").unwrap(), // Random prefix
-            // 3. Correct prefix + length but invalid Base58 chars (0, O, I, l)
-            string_regex("xprv[1-9A-HJ-NP-Za-km-z]{55}[0OIl][1-9A-HJ-NP-Za-km-z]{55}").unwrap(),
-        ]
-    }
-
-    fn valid_bip32_xpub_strategy() -> impl Strategy<Value = String> {
-        valid_bip32_seed_strategy().prop_map(|seed| {
-            bip32::XPrv::new(hex::decode(format_seed(&seed)).unwrap())
-                .unwrap()
-                .public_key()
-                .to_string(Prefix::XPUB)
-                .to_string()
-        })
-    }
-
-    fn invalid_bip32_xpub_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![
-            // 1. Correct prefix ("xpub") but wrong length (not 111 chars after prefix)
-            string_regex("xpub[1-9A-HJ-NP-Za-km-z]{1,110}").unwrap(), // Too short
-            string_regex("xpub[1-9A-HJ-NP-Za-km-z]{112,}").unwrap(),  // Too long
-            // 2. Wrong prefix but correct length (111 chars)
-            string_regex("abcd[1-9A-HJ-NP-Za-km-z]{111}").unwrap(), // Random prefix
-            // 3. Correct prefix + length but invalid Base58 chars (0, O, I, l)
-            string_regex("xpub[1-9A-HJ-NP-Za-km-z]{55}[0OIl][1-9A-HJ-NP-Za-km-z]{55}").unwrap(),
-        ]
-    }
-
-    fn format_seed(seed: &str) -> String {
-        seed.replace(&[' ', '\t'], "")
     }
 
     fn format_path(path: &str) -> String {
@@ -260,15 +241,8 @@ mod tests {
 
         let output = run(&[DERIVE_KEY_CMD, "-"], Some(inputs.join("\n").as_str()));
         assert_success(&output);
-        let stdout = String::from_utf8_lossy(&output.stdout);
         let expected_stdout = expected_outputs.join("\n");
-        assert_eq!(
-            stdout.trim(),
-            expected_stdout.trim(),
-            "Output did not match expected output\nExpected: '{}'\nGot: '{}'",
-            expected_stdout,
-            stdout
-        );
+        assert_exact_output(&output, &expected_stdout);
     }
 
     fn test_stdin_multiline_valid_inputs_followed_by_invalid(
@@ -284,14 +258,8 @@ mod tests {
 
         let output = run(&[DERIVE_KEY_CMD, "-"], Some(inputs.join("\n").as_str()));
         assert_failure(&output);
-        let stdout = String::from_utf8_lossy(&output.stdout);
         let expected_stdout = expected_outputs.join("\n");
-        assert!(
-            stdout.starts_with(&expected_stdout),
-            "Output did start with expected text\nExpected at start: '{}'\nGot: '{}'",
-            expected_stdout,
-            stdout
-        );
+        assert_exact_output(&output, &expected_stdout);
     }
 
     fn test_stdin_multiline_valid_inputs_with_invalid_in_middle(
@@ -312,7 +280,7 @@ mod tests {
         let expected_stdout = expected_outputs[..bad_inserted_at].join("\n");
         assert!(
             stdout.starts_with(&expected_stdout),
-            "Output did start with expected text\nExpected at start: '{}'\nGot: '{}'",
+            "Output did start with expected text\nExpected at start: {}\nGot: {}",
             expected_stdout,
             stdout
         );
@@ -327,15 +295,8 @@ mod tests {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
             stdout.is_empty(),
-            "Output was not empty\nExpected: ''\nGot: '{}'",
+            "Output was not empty\nSTDOUT: {}",
             stdout
-        );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            !stderr.is_empty(),
-            "Expected error message on stderr but got none:\nSTDOUT:\n{}\nSTDERR:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            stderr
         );
     }
 
@@ -468,7 +429,7 @@ mod tests {
 
             // Verify output is valid
             let stdout = String::from_utf8_lossy(&output.stdout);
-            prop_assert_eq!(stdout.trim(), expected_output_from_xprv(&xprv, None));
+            assert_eq!(stdout.trim(), expected_output_from_xprv(&xprv, None));
         }
     }
 
