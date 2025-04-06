@@ -1,6 +1,16 @@
 #[cfg(test)]
 mod tests {
-    use crate::e2e::helpers::{assert_exact_output, assert_failure, assert_success, run};
+    use crate::e2e::helpers::{
+        assert_exact_output, assert_failure, assert_success, invalid_bip32_xprv_strategy,
+        invalid_bip32_xpub_strategy, run, valid_bip32_xprv_strategy, valid_bip32_xpub_strategy,
+    };
+
+    use proptest::{
+        prelude::{any, prop, prop_oneof, proptest, Strategy},
+        string::string_regex,
+    };
+
+    const KEY_EXPRESSION_CMD: &str = "key-expression";
 
     const VALID_PUBKEY: [&str; 6] = [
         "0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600",
@@ -93,10 +103,133 @@ mod tests {
         "[deadbeef/0'/0a/0']xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc",
     ];
 
+    fn valid_derivation_path_strategy() -> impl Strategy<Value = String> {
+        r"(/\d+[hH']?)*(/\*[hH']?)?"
+            .prop_map(|s| s.replace("'", "h")) // Normalize hardening
+            .prop_filter("Valid path", |s| s.chars().all(|c| c.is_ascii()))
+    }
+
+    fn invalid_derivation_path_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![
+            "/[^0-9*[:ascii:]]+",       // Invalid chars (e.g., "/abc")
+            "/\\d+[^hH'\\d[:ascii:]]*", // Invalid hardening (e.g., "/123x")
+        ]
+        .prop_map(String::from)
+    }
+
+    fn valid_origin_strategy() -> impl Strategy<Value = String> {
+        string_regex(r"\[[0-9a-fA-F]{8}(?:/\d+[hH']?)*\]").expect("Invalid origin regex")
+    }
+
+    fn invalid_origin_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![
+            // Missing brackets
+            any::<[u8; 4]>().prop_map(|bytes| hex::encode(bytes)), // e.g., "deadbeef"
+            // Invalid fingerprint
+            "[0-9a-fA-F]{7}[^0-9a-fA-F]".prop_map(|s| format!("[{}]", s)), // e.g., "[deadbeeX]"
+            // Malformed derivation
+            "[0-9a-fA-F]{8}[/\\d+[^hH']]".prop_map(|s| format!("[{}]", s)), // e.g., "[deadbeef/123x]"
+        ]
+        .prop_filter("No control chars", |s| {
+            s.chars().all(|c| c.is_ascii() && !c.is_control())
+        })
+    }
+
+    fn valid_hex_pubkey_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![
+            // Compressed (strict ASCII hex)
+            r"(02|03)[0-9a-fA-F]{64}",
+            // Uncompressed (strict ASCII hex)
+            r"04[0-9a-fA-F]{128}",
+        ]
+        .prop_filter("Valid hex", |s| s.chars().all(|c| c.is_ascii_hexdigit()))
+    }
+
+    fn invalid_hex_pubkey_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![
+            // Wrong single-digit prefixes (00-09 except 02,03,04)
+            "0[0156789][0-9a-fA-F]{64}", // Simpler than "(00|01|05...)"
+            // Correct prefix but wrong length - compressed
+            "(02|03)[0-9a-fA-F]{1,63}", // Too short
+            "(02|03)[0-9a-fA-F]{65,}",  // Too long
+            // Correct prefix but wrong length - uncompressed
+            "04[0-9a-fA-F]{1,127}", // Too short
+            "04[0-9a-fA-F]{129,}",  // Too long
+        ]
+    }
+
+    fn invalid_wif_key_strategy() -> impl Strategy<Value = String> {
+        prop_oneof!["[5KL][1-9A-HJ-NP-Za-km-z]{50,51}"]
+    }
+
+    fn valid_extended_key_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![valid_bip32_xprv_strategy(), valid_bip32_xpub_strategy()]
+    }
+
+    fn invalid_extended_key_strategy() -> impl Strategy<Value = String> {
+        prop_oneof![invalid_bip32_xprv_strategy(), invalid_bip32_xpub_strategy()]
+    }
+
+    fn valid_key_expression_strategy() -> impl Strategy<Value = String> {
+        let key_strategy = prop_oneof![
+            // Valid public keys can stand alone
+            valid_hex_pubkey_strategy(),
+            // Extended keys may have derivation paths
+            (
+                valid_extended_key_strategy(),
+                prop::option::of(valid_derivation_path_strategy())
+            )
+                .prop_map(|(k, d)| format!("{}{}", k, d.unwrap_or_default())),
+        ];
+
+        // Combine with optional valid origin
+        prop::option::of(valid_origin_strategy()).prop_ind_flat_map(move |origin| {
+            key_strategy
+                .clone()
+                .prop_map(move |key| format!("{}{}", origin.as_deref().unwrap_or(""), key))
+        })
+    }
+
+    fn invalid_key_expression_strategy() -> impl Strategy<Value = String> {
+        let invalid_key_strategies = prop_oneof![
+            // Invalid public keys
+            invalid_hex_pubkey_strategy(),
+            // Invalid WIF keys (always invalid)
+            invalid_wif_key_strategy(),
+            // Invalid extended keys with optional derivation
+            (
+                invalid_extended_key_strategy(),
+                prop::option::of(prop_oneof![
+                    valid_derivation_path_strategy(),
+                    invalid_derivation_path_strategy()
+                ])
+            )
+                .prop_map(|(k, d)| format!("{}{}", k, d.unwrap_or_default())),
+        ];
+
+        // Combine with either valid or invalid origin
+        prop_oneof![
+            // Valid origin + invalid key
+            (valid_origin_strategy(), invalid_key_strategies.clone())
+                .prop_map(|(o, k)| format!("{}{}", o, k)),
+            // Invalid origin + any key
+            (
+                invalid_origin_strategy(),
+                prop_oneof![
+                    invalid_key_strategies.clone(),
+                    valid_hex_pubkey_strategy(), // Valid key becomes invalid when combined with bad origin
+                ]
+            )
+                .prop_map(|(o, k)| format!("{}{}", o, k)),
+            // No origin, just invalid key
+            invalid_key_strategies,
+        ]
+    }
+
     fn test_value_valid_inputs(valid_inputs: &[&str]) {
         for input in valid_inputs {
             println!("Testing: {}", input);
-            let output = run(&["key-expression", input], None);
+            let output = run(&[KEY_EXPRESSION_CMD, input], None);
             assert_success(&output);
             assert_exact_output(&output, input);
         }
@@ -105,7 +238,7 @@ mod tests {
     fn test_stdin_valid_inputs(valid_inputs: &[&str]) {
         for input in valid_inputs {
             println!("Testing via stdin: {}", input);
-            let output = run(&["key-expression", "-"], Some(input));
+            let output = run(&[KEY_EXPRESSION_CMD, "-"], Some(input));
             assert_success(&output);
             assert_exact_output(&output, input);
         }
@@ -114,7 +247,7 @@ mod tests {
     fn test_value_invalid_inputs(invalid_inputs: &[&str]) {
         for input in invalid_inputs {
             println!("Testing invalid: {}", input);
-            let output = run(&["key-expression", input], None);
+            let output = run(&[KEY_EXPRESSION_CMD, input], None);
             assert_failure(&output);
         }
     }
@@ -122,7 +255,7 @@ mod tests {
     fn test_stdin_invalid_inputs(invalid_inputs: &[&str]) {
         for input in invalid_inputs {
             println!("Testing invalid via stdin: {}", input);
-            let output = run(&["key-expression", "-"], Some(input));
+            let output = run(&[KEY_EXPRESSION_CMD, "-"], Some(input));
             assert_failure(&output);
         }
     }
@@ -130,7 +263,7 @@ mod tests {
     fn test_stdin_multiline_valid_inputs(valid_inputs: &[&str]) {
         let inputs: Vec<String> = valid_inputs.iter().map(|input| input.to_string()).collect();
 
-        let output = run(&["key-expression", "-"], Some(inputs.join("\n").as_str()));
+        let output = run(&[KEY_EXPRESSION_CMD, "-"], Some(inputs.join("\n").as_str()));
         assert_success(&output);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let expected_stdout = inputs.join("\n");
@@ -151,7 +284,7 @@ mod tests {
 
         inputs.push(invalid_inputs.first().unwrap().to_string());
 
-        let output = run(&["key-expression", "-"], Some(inputs.join("\n").as_str()));
+        let output = run(&[KEY_EXPRESSION_CMD, "-"], Some(inputs.join("\n").as_str()));
         assert_failure(&output);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let expected_stdout = valid_inputs.join("\n");
@@ -172,7 +305,7 @@ mod tests {
         let bad_inserted_at = inputs.len() / 2;
         inputs.insert(bad_inserted_at, invalid_inputs.first().unwrap().to_string());
 
-        let output = run(&["key-expression", "-"], Some(inputs.join("\n").as_str()));
+        let output = run(&[KEY_EXPRESSION_CMD, "-"], Some(inputs.join("\n").as_str()));
         assert_failure(&output);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let expected_stdout = inputs[..bad_inserted_at].join("\n");
@@ -186,7 +319,7 @@ mod tests {
 
     fn test_stdin_multiline_invalid_inputs(invalid_inputs: &[&str]) {
         let output = run(
-            &["key-expression", "-"],
+            &[KEY_EXPRESSION_CMD, "-"],
             Some(invalid_inputs.join("\n").as_str()),
         );
         assert_failure(&output);
@@ -203,6 +336,21 @@ mod tests {
             String::from_utf8_lossy(&output.stdout),
             stderr
         );
+    }
+
+    // --- Proptest tests ---
+    proptest! {
+        #[test]
+        fn test_prop_valid_key_expressions(expr in valid_key_expression_strategy()) {
+            let output = run(&[KEY_EXPRESSION_CMD, &expr], None);
+            assert_success(&output);
+        }
+
+        #[test]
+        fn test_prop_invalid_key_expressions(expr in invalid_key_expression_strategy()) {
+            let output = run(&[KEY_EXPRESSION_CMD, &expr], None);
+            assert_failure(&output);
+        }
     }
 
     // --- Pubkey tests ---
@@ -307,27 +455,30 @@ mod tests {
     // --- Miscellaneous tests ---
     #[test]
     fn test_value_empty() {
-        let output = run(&["key-expression", ""], None);
+        let output = run(&[KEY_EXPRESSION_CMD, ""], None);
         assert_failure(&output);
     }
     #[test]
     fn test_value_only_origin() {
-        let output = run(&["key-expression", "[deadbeef/0h/0h/0h]"], None);
+        let output = run(&[KEY_EXPRESSION_CMD, "[deadbeef/0h/0h/0h]"], None);
         assert_failure(&output);
     }
     #[test]
     fn test_multiple_values_fail() {
-        let output = run(&["key-expression", VALID_PUBKEY[0], VALID_PUBKEY[0]], None);
+        let output = run(
+            &[KEY_EXPRESSION_CMD, VALID_PUBKEY[0], VALID_PUBKEY[0]],
+            None,
+        );
         assert_failure(&output);
     }
     #[test]
     fn test_multiple_stdin_flags_fail() {
-        let output = run(&["key-expression", "-", "-"], Some(""));
+        let output = run(&[KEY_EXPRESSION_CMD, "-", "-"], Some(""));
         assert_failure(&output);
     }
     #[test]
     fn test_stdin_flag_with_multiple_values_fail() {
-        let cmd = "key-expression";
+        let cmd = KEY_EXPRESSION_CMD;
         let (pubkey1, pubkey2) = (VALID_PUBKEY[0], VALID_PUBKEY[0]);
         let stdin_flag = "-";
         let args_combos = [
@@ -344,7 +495,7 @@ mod tests {
     }
     #[test]
     fn test_value_with_multiple_stdin_flags_fail() {
-        let cmd = "key-expression";
+        let cmd = KEY_EXPRESSION_CMD;
         let pubkey = VALID_PUBKEY[0];
         let stdin_flag = "-";
         let args_combos = [
