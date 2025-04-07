@@ -22,11 +22,6 @@ enum Method {
 }
 
 pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380Error> {
-    println!(
-        "[PLACEHOLDER] Handling script-expression with args: {:?}",
-        args
-    );
-
     let method = if args.compute_checksum == true {
         Method::ComputeCheckSum
     } else {
@@ -34,17 +29,14 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
     };
 
     if let Some(input) = args.expr {
-        let _ = match input {
+        let res = match input {
             InputSource::Stdin => Ok("checksum".to_string()),
             InputSource::Cli(expression) => {
-                println!("expr: {:?}", expression);
-                // extract script part
-                let script_expr = expression.split("#");
-                let (script, checksum) = match expression.clone().split_once('#') {
+                let (script, _) = match expression.clone().split_once('#') {
                     Some((script, checksum)) => (script.to_string(), Some(checksum)),
                     None => (expression.clone(), None),
                 };
-                println!("script {:?} og expression {:?}", script, expression);
+                // println!("script {:?} og expression {:?}", script, expression);
                 match expression_syntax_check(script.clone()) {
                     Ok(_) => {}
                     Err(err_msg) => return Err(err_msg),
@@ -55,21 +47,31 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
                 }
             }
         };
+
+        match res {
+            Ok(_) => {
+                return Ok(());
+            }
+            Err(err) => {
+                return err;
+            }
+        }
     }
 
-    Ok(())
+    // Ok(())
 }
 
 fn expression_syntax_check(expression: String) -> Result<(), Bip380Error> {
     match is_valid_expr(&expression) {
-        Ok(result) => Ok(()),
+        Ok(_) => Ok(()),
         Err(message) => Err(Bip380Error::InvalidInput(message)),
     }
 }
 
 fn compute_checksum(expression: String) -> Result<String, Bip380Error> {
-    println!("{:?}", calculate_checksum(expression.clone()));
-    Ok(calculate_checksum(expression))
+    let computed_checksum = calculate_checksum(expression);
+    println!("{}", computed_checksum.clone());
+    Ok(computed_checksum)
 }
 
 fn verify_checksum(expression: String) -> Result<String, Bip380Error> {
@@ -78,20 +80,27 @@ fn verify_checksum(expression: String) -> Result<String, Bip380Error> {
         None => (expression.clone(), "".to_string()),
     };
 
+    if input_checksum.is_empty() {
+        // println!("Error: no checksum");
+        return Err(Bip380Error::InvalidInput(
+            "Error: invalid checksum".to_string(),
+        ));
+    }
+
     let new_checksum = calculate_checksum(script);
-    println!("new checksum {:?}", new_checksum);
+    // println!("new checksum {:?}", new_checksum);
     let new_checksum = match new_checksum.clone().split_once('#') {
         Some((_, new_checksum)) => (new_checksum.to_string()),
         None => ("".to_string()),
     };
 
-    println!("new checksum {:?}", new_checksum.clone());
+    // println!("new checksum {:?}", new_checksum.clone());
 
     if new_checksum == input_checksum {
         println!("OK");
         Ok("OK".to_string())
     } else {
-        println!("Error invalid checksum");
+        // println!("Error invalid checksum");
         Err(Bip380Error::InvalidInput(
             "Error: invalid checksum".to_string(),
         ))
@@ -99,33 +108,14 @@ fn verify_checksum(expression: String) -> Result<String, Bip380Error> {
 }
 
 fn calculate_checksum(input: String) -> String {
-    let charset: Vec<char> = "0123456789()[],'/*abcdefgh@:$%{}
-    IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~
-    ijklmnopqrstuvwxyzABCDEFGH`#\"\\ "
-        .chars()
-        .collect();
-    let checksum_charset: Vec<char> = "qpzry9x8gf2tvdw0s3jn54khce6mua7l".chars().collect();
-    let generator: [&str; 5] = [
-        "0xf5dee51989",
-        "0xa9fdca3312",
-        "0x1bab10e32d",
-        "0x3706b1677a",
-        "0x644d626ffd",
-    ];
-
     let input = input.trim_matches('"');
-
-    println!("computing checksum for {:?}", input);
-
-    println!(" is checksum valid? {:?}", descsum_check(&input));
-
-    println!("checksum created {:?}", descsum_create(&input));
 
     match descsum_create(&input) {
         Some(output) => output.to_string(),
         None => "None".to_string(),
     }
 }
+
 fn descsum_create(s: &str) -> Option<String> {
     let mut symbols = descsum_expand(s)?;
 
