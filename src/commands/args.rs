@@ -139,7 +139,7 @@ impl KeyExpressionArgs {
 // --- ScriptExpression Args ---
 #[derive(Debug)]
 pub struct ScriptExpressionArgs {
-    pub expr: InputSource,
+    pub expr: Option<InputSource>,
     pub verify_checksum: bool,
     pub compute_checksum: bool,
 }
@@ -147,18 +147,9 @@ pub struct ScriptExpressionArgs {
 impl ScriptExpressionArgs {
     pub fn parse(args: &[String]) -> Result<Self, Bip380Error> {
         check_for_help(args)?;
-        let mut args_iter = args.iter().peekable();
-        let expr = match args_iter.next() {
-            Some(value) if value == "-" => InputSource::Stdin,
-            Some(value) => InputSource::Cli(value.clone()),
-            None => {
-                return Err(Bip380Error::MissingArgument(
-                    "script-expression requires an expression".into(),
-                ))
-            }
-        };
-
-        // Flags
+        let args_iter = args.iter().peekable();
+        let mut expr: Option<InputSource> = None;
+        let mut _path: Option<String> = None;
         let mut verify_checksum = false;
         let mut compute_checksum = false;
 
@@ -166,6 +157,15 @@ impl ScriptExpressionArgs {
             match arg.as_str() {
                 "--verify-checksum" => verify_checksum = true,
                 "--compute-checksum" => compute_checksum = true,
+                "-" if expr.is_none() => {
+                    expr = Some(InputSource::Stdin);
+                }
+                value if expr.is_none() => {
+                    expr = Some(InputSource::Cli(value.to_string()));
+                }
+                "--help" => {
+                    return Err(Bip380Error::Help);
+                }
                 _ => return Err(Bip380Error::UnknownOrDuplicateArgument(arg.clone())),
             }
         }
@@ -173,6 +173,12 @@ impl ScriptExpressionArgs {
         if verify_checksum && compute_checksum {
             return Err(Bip380Error::InvalidInput(
                 "Cannot use --verify-checksum and --compute-checksum together".into(),
+            ));
+        }
+
+        if expr.is_none() {
+            return Err(Bip380Error::MissingArgument(
+                "--verify-checksum or --compute-checksum require a script".into(),
             ));
         }
 

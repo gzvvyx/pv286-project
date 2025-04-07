@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use bip32::Prefix;
-use proptest::prelude::{prop_oneof, Strategy};
+use proptest::prelude::{any, prop, prop_oneof, Strategy};
 use proptest::string::string_regex;
 
 pub fn get_target_bin_path() -> PathBuf {
@@ -150,6 +150,129 @@ pub fn invalid_bip32_xpub_strategy() -> impl Strategy<Value = String> {
         string_regex("abcd[1-9A-HJ-NP-Za-km-z]{107}").unwrap(), // Random prefix
         // 3. Correct prefix + length but invalid Base58 chars (0, O, I, l)
         string_regex("xpub[1-9A-HJ-NP-Za-km-z]{55}[0OIl][1-9A-HJ-NP-Za-km-z]{51}").unwrap(),
+    ]
+}
+
+pub fn valid_derivation_path_strategy() -> impl Strategy<Value = String> {
+    r"(/[0-9]+[hH']?)*(/\*[hH']?)?"
+        .prop_map(|s| s.replace("'", "h")) // Normalize hardening
+        .prop_filter("Valid path", |s| s.chars().all(|c| c.is_ascii()))
+}
+
+pub fn invalid_derivation_path_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![
+        "/[^0-9*[:ascii:]]+",       // Invalid chars (e.g., "/abc")
+        "/\\d+[^hH'\\d[:ascii:]]*", // Invalid hardening (e.g., "/123x")
+    ]
+    .prop_map(String::from)
+}
+
+pub fn valid_origin_strategy() -> impl Strategy<Value = String> {
+    string_regex(r"\[[0-9a-fA-F]{8}(?:/[0-9]+[hH']?)*\]").expect("Invalid origin regex")
+}
+
+pub fn invalid_origin_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![
+        // Missing brackets
+        any::<[u8; 4]>().prop_map(|bytes| hex::encode(bytes)), // e.g., "deadbeef"
+        // Invalid fingerprint
+        "[0-9a-fA-F]{7}[^0-9a-fA-F]".prop_map(|s| format!("[{}]", s)), // e.g., "[deadbeeX]"
+        // Malformed derivation
+        "[0-9a-fA-F]{8}[/\\d+[^hH']]".prop_map(|s| format!("[{}]", s)), // e.g., "[deadbeef/123x]"
+    ]
+    .prop_filter("No control chars", |s| {
+        s.chars().all(|c| c.is_ascii() && !c.is_control())
+    })
+}
+
+pub fn valid_hex_pubkey_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![
+        // Compressed (strict ASCII hex)
+        r"(02|03)[0-9a-fA-F]{64}",
+        // Uncompressed (strict ASCII hex)
+        r"04[0-9a-fA-F]{128}",
+    ]
+    .prop_filter("Valid hex", |s| s.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+pub fn invalid_hex_pubkey_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![
+        // Wrong single-digit prefixes (00-09 except 02,03,04)
+        "0[0156789][0-9a-fA-F]{64}", // Simpler than "(00|01|05...)"
+        // Correct prefix but wrong length - compressed
+        "(02|03)[0-9a-fA-F]{1,63}", // Too short
+        "(02|03)[0-9a-fA-F]{65,}",  // Too long
+        // Correct prefix but wrong length - uncompressed
+        "04[0-9a-fA-F]{1,127}", // Too short
+        "04[0-9a-fA-F]{129,}",  // Too long
+    ]
+}
+
+pub fn invalid_wif_key_strategy() -> impl Strategy<Value = String> {
+    prop_oneof!["[5KL][1-9A-HJ-NP-Za-km-z]{50,51}"]
+}
+
+pub fn valid_extended_key_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![valid_bip32_xprv_strategy(), valid_bip32_xpub_strategy()]
+}
+
+pub fn invalid_extended_key_strategy() -> impl Strategy<Value = String> {
+    prop_oneof![invalid_bip32_xprv_strategy(), invalid_bip32_xpub_strategy()]
+}
+
+pub fn valid_key_expression_strategy() -> impl Strategy<Value = String> {
+    let key_strategy = prop_oneof![
+        // Valid public keys can stand alone
+        valid_hex_pubkey_strategy(),
+        // Extended keys may have derivation paths
+        (
+            valid_extended_key_strategy(),
+            prop::option::of(valid_derivation_path_strategy())
+        )
+            .prop_map(|(k, d)| format!("{}{}", k, d.unwrap_or_default())),
+    ];
+
+    // Combine with optional valid origin
+    prop::option::of(valid_origin_strategy()).prop_ind_flat_map(move |origin| {
+        key_strategy
+            .clone()
+            .prop_map(move |key| format!("{}{}", origin.as_deref().unwrap_or(""), key))
+    })
+}
+
+pub fn invalid_key_expression_strategy() -> impl Strategy<Value = String> {
+    let invalid_key_strategies = prop_oneof![
+        // Invalid public keys
+        invalid_hex_pubkey_strategy(),
+        // Invalid WIF keys (always invalid)
+        invalid_wif_key_strategy(),
+        // Invalid extended keys with optional derivation
+        (
+            invalid_extended_key_strategy(),
+            prop::option::of(prop_oneof![
+                valid_derivation_path_strategy(),
+                invalid_derivation_path_strategy()
+            ])
+        )
+            .prop_map(|(k, d)| format!("{}{}", k, d.unwrap_or_default())),
+    ];
+
+    // Combine with either valid or invalid origin
+    prop_oneof![
+        // Valid origin + invalid key
+        (valid_origin_strategy(), invalid_key_strategies.clone())
+            .prop_map(|(o, k)| format!("{}{}", o, k)),
+        // Invalid origin + any key
+        (
+            invalid_origin_strategy(),
+            prop_oneof![
+                invalid_key_strategies.clone(),
+                valid_hex_pubkey_strategy(), // Valid key becomes invalid when combined with bad origin
+            ]
+        )
+            .prop_map(|(o, k)| format!("{}{}", o, k)),
+        // No origin, just invalid key
+        invalid_key_strategies,
     ]
 }
 

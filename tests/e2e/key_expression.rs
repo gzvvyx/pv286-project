@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod tests {
     use crate::e2e::helpers::{
-        assert_exact_output, assert_failure, assert_success, invalid_bip32_xprv_strategy,
-        invalid_bip32_xpub_strategy, run, valid_bip32_xprv_strategy, valid_bip32_xpub_strategy,
+        assert_exact_output, assert_failure, assert_success, invalid_key_expression_strategy, run,
+        valid_key_expression_strategy,
     };
 
     use proptest::{
@@ -102,129 +102,6 @@ mod tests {
         "[deadbeef/a'/0h/0']xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc",
         "[deadbeef/0'/0a/0']xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc",
     ];
-
-    fn valid_derivation_path_strategy() -> impl Strategy<Value = String> {
-        r"(/\d+[hH']?)*(/\*[hH']?)?"
-            .prop_map(|s| s.replace("'", "h")) // Normalize hardening
-            .prop_filter("Valid path", |s| s.chars().all(|c| c.is_ascii()))
-    }
-
-    fn invalid_derivation_path_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![
-            "/[^0-9*[:ascii:]]+",       // Invalid chars (e.g., "/abc")
-            "/\\d+[^hH'\\d[:ascii:]]*", // Invalid hardening (e.g., "/123x")
-        ]
-        .prop_map(String::from)
-    }
-
-    fn valid_origin_strategy() -> impl Strategy<Value = String> {
-        string_regex(r"\[[0-9a-fA-F]{8}(?:/\d+[hH']?)*\]").expect("Invalid origin regex")
-    }
-
-    fn invalid_origin_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![
-            // Missing brackets
-            any::<[u8; 4]>().prop_map(|bytes| hex::encode(bytes)), // e.g., "deadbeef"
-            // Invalid fingerprint
-            "[0-9a-fA-F]{7}[^0-9a-fA-F]".prop_map(|s| format!("[{}]", s)), // e.g., "[deadbeeX]"
-            // Malformed derivation
-            "[0-9a-fA-F]{8}[/\\d+[^hH']]".prop_map(|s| format!("[{}]", s)), // e.g., "[deadbeef/123x]"
-        ]
-        .prop_filter("No control chars", |s| {
-            s.chars().all(|c| c.is_ascii() && !c.is_control())
-        })
-    }
-
-    fn valid_hex_pubkey_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![
-            // Compressed (strict ASCII hex)
-            r"(02|03)[0-9a-fA-F]{64}",
-            // Uncompressed (strict ASCII hex)
-            r"04[0-9a-fA-F]{128}",
-        ]
-        .prop_filter("Valid hex", |s| s.chars().all(|c| c.is_ascii_hexdigit()))
-    }
-
-    fn invalid_hex_pubkey_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![
-            // Wrong single-digit prefixes (00-09 except 02,03,04)
-            "0[0156789][0-9a-fA-F]{64}", // Simpler than "(00|01|05...)"
-            // Correct prefix but wrong length - compressed
-            "(02|03)[0-9a-fA-F]{1,63}", // Too short
-            "(02|03)[0-9a-fA-F]{65,}",  // Too long
-            // Correct prefix but wrong length - uncompressed
-            "04[0-9a-fA-F]{1,127}", // Too short
-            "04[0-9a-fA-F]{129,}",  // Too long
-        ]
-    }
-
-    fn invalid_wif_key_strategy() -> impl Strategy<Value = String> {
-        prop_oneof!["[5KL][1-9A-HJ-NP-Za-km-z]{50,51}"]
-    }
-
-    fn valid_extended_key_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![valid_bip32_xprv_strategy(), valid_bip32_xpub_strategy()]
-    }
-
-    fn invalid_extended_key_strategy() -> impl Strategy<Value = String> {
-        prop_oneof![invalid_bip32_xprv_strategy(), invalid_bip32_xpub_strategy()]
-    }
-
-    fn valid_key_expression_strategy() -> impl Strategy<Value = String> {
-        let key_strategy = prop_oneof![
-            // Valid public keys can stand alone
-            valid_hex_pubkey_strategy(),
-            // Extended keys may have derivation paths
-            (
-                valid_extended_key_strategy(),
-                prop::option::of(valid_derivation_path_strategy())
-            )
-                .prop_map(|(k, d)| format!("{}{}", k, d.unwrap_or_default())),
-        ];
-
-        // Combine with optional valid origin
-        prop::option::of(valid_origin_strategy()).prop_ind_flat_map(move |origin| {
-            key_strategy
-                .clone()
-                .prop_map(move |key| format!("{}{}", origin.as_deref().unwrap_or(""), key))
-        })
-    }
-
-    fn invalid_key_expression_strategy() -> impl Strategy<Value = String> {
-        let invalid_key_strategies = prop_oneof![
-            // Invalid public keys
-            invalid_hex_pubkey_strategy(),
-            // Invalid WIF keys (always invalid)
-            invalid_wif_key_strategy(),
-            // Invalid extended keys with optional derivation
-            (
-                invalid_extended_key_strategy(),
-                prop::option::of(prop_oneof![
-                    valid_derivation_path_strategy(),
-                    invalid_derivation_path_strategy()
-                ])
-            )
-                .prop_map(|(k, d)| format!("{}{}", k, d.unwrap_or_default())),
-        ];
-
-        // Combine with either valid or invalid origin
-        prop_oneof![
-            // Valid origin + invalid key
-            (valid_origin_strategy(), invalid_key_strategies.clone())
-                .prop_map(|(o, k)| format!("{}{}", o, k)),
-            // Invalid origin + any key
-            (
-                invalid_origin_strategy(),
-                prop_oneof![
-                    invalid_key_strategies.clone(),
-                    valid_hex_pubkey_strategy(), // Valid key becomes invalid when combined with bad origin
-                ]
-            )
-                .prop_map(|(o, k)| format!("{}{}", o, k)),
-            // No origin, just invalid key
-            invalid_key_strategies,
-        ]
-    }
 
     fn test_value_valid_inputs(valid_inputs: &[&str]) {
         for input in valid_inputs {
