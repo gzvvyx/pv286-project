@@ -14,16 +14,16 @@ static KEY_EXPRESSION_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?x)  # Enable verbose mode with whitespace and comments
             ^
-            
+
             # [Optional] Key origin information (BIP-380)
             (?P<origin>\[
                 # Exactly 8 hex chars for fingerprint (BIP-380: 8 hex characters)
                 (?:[0-9a-fA-F]{8})
-                
+
                 # [Optional] Derivation path (BIP-380: /NUM or /NUMh path elements)
-                (?:(?:/\d+[hH']?)*)  # Supports h, H, or ' for hardened derivation
+                (?:(?:/[0-9]+[hH']?)*)  # Supports h, H, or ' for hardened derivation
             \])?  # Closing bracket (entire origin is optional)
-            
+
             # The actual key (BIP-380: public or private key)
             (?:
                 # Hex public key (BIP-380: 66 hex chars (02/03) or 130 chars (04))
@@ -46,7 +46,7 @@ static KEY_EXPRESSION_RE: LazyLock<Regex> = LazyLock::new(|| {
                 )
                 # [Optional] Derivation path (BIP-380: derivation steps after extended key)
                 (?P<derivation_path>
-                    (?:/\d+[hH']?)*       # Standard steps with h/H/' hardening
+                    (?:/[0-9]+[hH']?)*       # Standard steps with h/H/' hardening
                     (?:/(?:\*[hH']?|\*))? # Wildcard: /* /*h /*H /*'
                 )?
             )
@@ -89,7 +89,7 @@ fn print_expression_key(expr: &str) {
     println!("{}", expr);
 }
 
-fn evaluate_expression_key(expr: &str) -> Result<&str, Bip380Error> {
+pub fn evaluate_expression_key(expr: &str) -> Result<&str, Bip380Error> {
     let captures = KEY_EXPRESSION_RE
         .captures(expr)
         .ok_or_else(|| Bip380Error::InvalidInput(format!("Invalid expression format: {}", expr)))?;
