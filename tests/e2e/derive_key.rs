@@ -1,8 +1,19 @@
 #[cfg(test)]
 mod tests {
-    use crate::e2e::helpers::{assert_exact_output, assert_failure, assert_success, run};
+    use std::str::FromStr;
 
-    const VALID_SEEDS: [(&str, &str); 5] = [
+    use crate::e2e::helpers::{
+        assert_exact_output, assert_failure, assert_success, format_seed,
+        invalid_bip32_seed_strategy, invalid_bip32_xprv_strategy, invalid_bip32_xpub_strategy, run,
+        valid_bip32_seed_strategy, valid_bip32_xprv_strategy, valid_bip32_xpub_strategy,
+    };
+
+    use bip32::{ChildNumber, DerivationPath, Prefix};
+    use proptest::prelude::{prop, prop_oneof, proptest, Strategy};
+
+    const DERIVE_KEY_CMD: &str = "derive-key";
+
+    pub const VALID_SEEDS: [(&str, &str); 5] = [
         (
             "000102030405060708090a0b0c0d0e0f", // No spaces
             "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
@@ -25,7 +36,7 @@ mod tests {
         ),
     ];
 
-    const INVALID_SEEDS: [&str; 8] = [
+    pub const INVALID_SEEDS: [&str; 8] = [
         // Non-hex characters
         "invalid_seed",
         "00g102030405060708090a0b0c0d0e0f",
@@ -42,14 +53,14 @@ mod tests {
         "00\r0102030405060708090a0b0c0d0e0f", // \r in middle
     ];
 
-    const VALID_XPRVS: [(&str, &str); 1] = [
+    pub const VALID_XPRVS: [(&str, &str); 1] = [
     (
         "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi",
         "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
     ),
     ];
 
-    const INVALID_XPRVS: [&str; 4] = [
+    pub const INVALID_XPRVS: [&str; 4] = [
         "invalid_xprv",
         // Non-hex characters
         "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHiG",
@@ -59,14 +70,14 @@ mod tests {
         "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPP qjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi", // Space in middle
     ];
 
-    const VALID_XPUBS: [(&str, &str); 1] = [
+    pub const VALID_XPUBS: [(&str, &str); 1] = [
         (
             "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8",
             "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8:"
         ),
     ];
 
-    const INVALID_XPUBS: [&str; 4] = [
+    pub const INVALID_XPUBS: [&str; 4] = [
         "invalid_xpub",
         // Non-hex characters
         "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8G",
@@ -76,10 +87,122 @@ mod tests {
         "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2 gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8", // Space in middle
     ];
 
+    fn bip32_normal_derivation_path_strategy() -> impl Strategy<Value = String> {
+        // Strategy for normal path components: [0-9]+
+        let component = (0..=0x7FFFFFFFu32).prop_map(|n| n.to_string());
+
+        // Generate 1 to 5 components and join with "/"
+        prop::collection::vec(component, 1..=5).prop_map(|components| {
+            let path = components.join("/");
+            // Optionally add a leading "/"
+            if components.len() % 2 == 0 {
+                format!("/{}", path)
+            } else {
+                path
+            }
+        })
+    }
+
+    fn bip32_hardened_derivation_path_strategy() -> impl Strategy<Value = String> {
+        // Strategy for hardened path components: [0-9]+(')
+        let component = (1..=0x7FFFFFFFu32).prop_map(|n| format!("{}'", n));
+
+        // Generate 1 to 5 components and join with "/"
+        prop::collection::vec(component, 1..=5).prop_map(|components| {
+            let path = components.join("/");
+            // Optionally add a leading "/"
+            if components.len() % 2 == 0 {
+                format!("/{}", path)
+            } else {
+                path
+            }
+        })
+    }
+
+    fn bip32_mixed_derivation_path_strategy() -> impl Strategy<Value = String> {
+        // Strategy for mixed path components: [0-9]+ or [0-9]+(')
+        let component = prop_oneof![
+            (1..=0x7FFFFFFFu32).prop_map(|n| format!("{}'", n)), // Hardened
+            (0..=0x7FFFFFFFu32).prop_map(|n| n.to_string()),     // Normal
+        ];
+
+        // Generate 1 to 5 components and join with "/"
+        prop::collection::vec(component, 1..=5).prop_map(|components| {
+            let path = components.join("/");
+            // Optionally add a leading "/"
+            if components.len() % 2 == 0 {
+                format!("/{}", path)
+            } else {
+                path
+            }
+        })
+    }
+
+    fn format_path(path: &str) -> String {
+        if path.starts_with("/") {
+            path.to_string()
+        } else {
+            format!("/{}", path)
+        }
+    }
+
+    fn parse_derivation_path(path: &str) -> Vec<ChildNumber> {
+        path.split('/')
+            .skip(1) // Skip empty first element from leading '/'
+            .map(ChildNumber::from_str)
+            .collect::<Result<Vec<_>, _>>()
+            .expect(&format!("Failed to parse derivation path: {}", path))
+    }
+
+    fn expected_output_from_seed(seed: &str, path: Option<&str>) -> String {
+        let derivation_path = if let Some(p) = path {
+            DerivationPath::from_str(&format!("m{}", format_path(p))).unwrap()
+        } else {
+            DerivationPath::default()
+        };
+        let xprv = bip32::XPrv::derive_from_path(
+            hex::decode(format_seed(seed)).unwrap(),
+            &derivation_path,
+        )
+        .unwrap();
+        let xpub = xprv.public_key();
+
+        format!(
+            "{}:{}",
+            xpub.to_string(Prefix::XPUB).as_str(),
+            xprv.to_string(Prefix::XPRV).as_str()
+        )
+    }
+
+    fn expected_output_from_xprv(xprv: &str, path: Option<&str>) -> String {
+        let mut xprv = bip32::XPrv::from_str(xprv).unwrap();
+        if let Some(p) = path {
+            for child_num in parse_derivation_path(&format_path(p)) {
+                xprv = xprv.derive_child(child_num).unwrap();
+            }
+        }
+        let xpub = xprv.public_key();
+        format!(
+            "{}:{}",
+            xpub.to_string(Prefix::XPUB).as_str(),
+            xprv.to_string(Prefix::XPRV).as_str()
+        )
+    }
+
+    fn expected_output_from_xpub(xpub: &str, path: Option<&str>) -> String {
+        let mut xpub = bip32::XPub::from_str(xpub).unwrap();
+        if let Some(p) = path {
+            for child_num in parse_derivation_path(&format_path(p)) {
+                xpub = xpub.derive_child(child_num).unwrap();
+            }
+        }
+        format!("{}:", xpub.to_string(Prefix::XPUB).as_str())
+    }
+
     fn test_value_valid_inputs(valid_inputs: &[(&str, &str)]) {
         for (input, expected) in valid_inputs {
             println!("Testing: {}", input);
-            let output = run(&["derive-key", input], None);
+            let output = run(&[DERIVE_KEY_CMD, input], None);
             assert_success(&output);
             assert_exact_output(&output, expected);
         }
@@ -88,7 +211,7 @@ mod tests {
     fn test_stdin_valid_inputs(valid_inputs: &[(&str, &str)]) {
         for (input, expected) in valid_inputs {
             println!("Testing via stdin: {}", input);
-            let output = run(&["derive-key", "-"], Some(input));
+            let output = run(&[DERIVE_KEY_CMD, "-"], Some(input));
             assert_success(&output);
             assert_exact_output(&output, expected);
         }
@@ -97,7 +220,7 @@ mod tests {
     fn test_value_invalid_inputs(invalid_inputs: &[&str]) {
         for input in invalid_inputs {
             println!("Testing invalid: {}", input);
-            let output = run(&["derive-key", input], None);
+            let output = run(&[DERIVE_KEY_CMD, input], None);
             assert_failure(&output);
         }
     }
@@ -105,7 +228,7 @@ mod tests {
     fn test_stdin_invalid_inputs(invalid_inputs: &[&str]) {
         for input in invalid_inputs {
             println!("Testing invalid via stdin: {}", input);
-            let output = run(&["derive-key", "-"], Some(input));
+            let output = run(&[DERIVE_KEY_CMD, "-"], Some(input));
             assert_failure(&output);
         }
     }
@@ -116,17 +239,10 @@ mod tests {
             .map(|(input, expected)| (input.to_string(), expected.to_string()))
             .unzip();
 
-        let output = run(&["derive-key", "-"], Some(inputs.join("\n").as_str()));
+        let output = run(&[DERIVE_KEY_CMD, "-"], Some(inputs.join("\n").as_str()));
         assert_success(&output);
-        let stdout = String::from_utf8_lossy(&output.stdout);
         let expected_stdout = expected_outputs.join("\n");
-        assert_eq!(
-            stdout.trim(),
-            expected_stdout.trim(),
-            "Output did not match expected output\nExpected: '{}'\nGot: '{}'",
-            expected_stdout,
-            stdout
-        );
+        assert_exact_output(&output, &expected_stdout);
     }
 
     fn test_stdin_multiline_valid_inputs_followed_by_invalid(
@@ -140,16 +256,10 @@ mod tests {
 
         inputs.push(invalid_inputs.first().unwrap().to_string());
 
-        let output = run(&["derive-key", "-"], Some(inputs.join("\n").as_str()));
+        let output = run(&[DERIVE_KEY_CMD, "-"], Some(inputs.join("\n").as_str()));
         assert_failure(&output);
-        let stdout = String::from_utf8_lossy(&output.stdout);
         let expected_stdout = expected_outputs.join("\n");
-        assert!(
-            stdout.starts_with(&expected_stdout),
-            "Output did start with expected text\nExpected at start: '{}'\nGot: '{}'",
-            expected_stdout,
-            stdout
-        );
+        assert_exact_output(&output, &expected_stdout);
     }
 
     fn test_stdin_multiline_valid_inputs_with_invalid_in_middle(
@@ -164,13 +274,13 @@ mod tests {
         let bad_inserted_at = inputs.len() / 2;
         inputs.insert(bad_inserted_at, invalid_inputs.first().unwrap().to_string());
 
-        let output = run(&["derive-key", "-"], Some(inputs.join("\n").as_str()));
+        let output = run(&[DERIVE_KEY_CMD, "-"], Some(inputs.join("\n").as_str()));
         assert_failure(&output);
         let stdout = String::from_utf8_lossy(&output.stdout);
         let expected_stdout = expected_outputs[..bad_inserted_at].join("\n");
         assert!(
             stdout.starts_with(&expected_stdout),
-            "Output did start with expected text\nExpected at start: '{}'\nGot: '{}'",
+            "Output did start with expected text\nExpected at start: {}\nGot: {}",
             expected_stdout,
             stdout
         );
@@ -178,26 +288,81 @@ mod tests {
 
     fn test_stdin_multiline_invalid_inputs(invalid_inputs: &[&str]) {
         let output = run(
-            &["derive-key", "-"],
+            &[DERIVE_KEY_CMD, "-"],
             Some(invalid_inputs.join("\n").as_str()),
         );
         assert_failure(&output);
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
             stdout.is_empty(),
-            "Output was not empty\nExpected: ''\nGot: '{}'",
+            "Output was not empty\nSTDOUT: {}",
             stdout
-        );
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            !stderr.is_empty(),
-            "Expected error message on stderr but got none:\nSTDOUT:\n{}\nSTDERR:\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            stderr
         );
     }
 
     // --- Seeds ---
+
+    proptest! {
+        #[test]
+        fn test_prop_seed_valid_derivation_paths(path in bip32_mixed_derivation_path_strategy()) {
+            let seed = VALID_SEEDS[0].0;
+            let output = run(&[DERIVE_KEY_CMD, seed, "--path", &path], None);
+            assert_success(&output);
+
+            // Verify output is a valid derived key
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(stdout.trim(), expected_output_from_seed(seed, Some(&path)));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_valid_seeds(seed in valid_bip32_seed_strategy()) {
+            let output = run(&[DERIVE_KEY_CMD, &seed], None);
+            assert_success(&output);
+
+            // Verify output is a valid derived key
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(stdout.trim(), expected_output_from_seed(&seed, None));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_invalid_seeds(seed in invalid_bip32_seed_strategy()) {
+            let output = run(&[DERIVE_KEY_CMD, &seed], None);
+            assert_failure(&output);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_seed_case_insensitivity(seed in valid_bip32_seed_strategy()) {
+            // Convert to mixed case
+            let mixed_case_seed: String = seed.chars()
+                .enumerate()
+                .map(|(i, c)| if i % 2 == 0 { c.to_ascii_uppercase() } else { c.to_ascii_lowercase() })
+                .collect();
+
+            let output = run(&[DERIVE_KEY_CMD, &mixed_case_seed], None);
+            assert_success(&output);
+
+            // Verify output matches lowercase version
+            let lowercase_output = run(&[DERIVE_KEY_CMD, &seed.to_lowercase()], None);
+            assert_success(&lowercase_output);
+
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let lowercase_stdout = String::from_utf8_lossy(&lowercase_output.stdout);
+
+            assert_eq!(
+                stdout,
+                lowercase_stdout,
+                "Mixed case seed should produce same output as lowercase version"
+            );
+
+            assert_eq!(stdout.trim(), expected_output_from_seed(&seed, None));
+        }
+    }
 
     #[test]
     fn test_value_valid_seeds() {
@@ -241,6 +406,41 @@ mod tests {
 
     // --- XPRVs ---
 
+    proptest! {
+        #[test]
+        fn test_prop_xprv_valid_derivation_paths(path in bip32_mixed_derivation_path_strategy()) {
+            let xprv = VALID_XPRVS[0].0;
+            println!("Testing valid xprv: {} - {}", xprv, path);
+
+            let output = run(&[DERIVE_KEY_CMD, xprv, "--path", &path], None);
+            assert_success(&output);
+
+            // Verify output is a valid derived key
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(stdout.trim(), expected_output_from_xprv(xprv, Some(&path)));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_valid_xprvs(xprv in valid_bip32_xprv_strategy()) {
+            let output = run(&[DERIVE_KEY_CMD, &xprv], None);
+            assert_success(&output);
+
+            // Verify output is valid
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(stdout.trim(), expected_output_from_xprv(&xprv, None));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_invalid_xprvs(xprv in invalid_bip32_xprv_strategy()) {
+            let output = run(&[DERIVE_KEY_CMD, &xprv], None);
+            assert_failure(&output);
+        }
+    }
+
     #[test]
     fn test_value_valid_xprvs() {
         test_value_valid_inputs(&VALID_XPRVS);
@@ -282,6 +482,48 @@ mod tests {
     }
 
     // --- XPUBs ---
+
+    proptest! {
+        #[test]
+        fn test_prop_xpub_valid_derivation_paths(path in bip32_normal_derivation_path_strategy()) {
+            let xpub = VALID_XPUBS[0].0;
+            let output = run(&[DERIVE_KEY_CMD, xpub, "--path", &path], None);
+            assert_success(&output);
+
+            // Verify output is a valid derived key
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(stdout.trim(), expected_output_from_xpub(xpub, Some(&path)));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_xpub_invalid_derivation_paths(path in bip32_hardened_derivation_path_strategy()) {
+            let xpub = VALID_XPUBS[0].0;
+            let output = run(&[DERIVE_KEY_CMD, xpub, "--path", &path], None);
+            assert_failure(&output);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_valid_xpubs(xpub in valid_bip32_xpub_strategy()) {
+            let output = run(&[DERIVE_KEY_CMD, &xpub], None);
+            assert_success(&output);
+
+            // Verify output is valid
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(stdout.trim(), expected_output_from_xpub(&xpub, None));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_invalid_xpubs(xpub in invalid_bip32_xpub_strategy()) {
+            let output = run(&[DERIVE_KEY_CMD, &xpub], None);
+            assert_failure(&output);
+        }
+    }
 
     #[test]
     fn test_value_valid_xpubs() {
@@ -327,19 +569,19 @@ mod tests {
 
     #[test]
     fn test_multiple_values_fail() {
-        let output = run(&["derive-key", VALID_SEEDS[0].0, VALID_SEEDS[0].0], None);
+        let output = run(&[DERIVE_KEY_CMD, VALID_SEEDS[0].0, VALID_SEEDS[0].0], None);
         assert_failure(&output);
     }
 
     #[test]
     fn test_multiple_stdin_flags_fail() {
-        let output = run(&["derive-key", "-", "-"], Some(""));
+        let output = run(&[DERIVE_KEY_CMD, "-", "-"], Some(""));
         assert_failure(&output);
     }
 
     #[test]
     fn test_stdin_flag_and_multiple_values_fail() {
-        let cmd = "derive-key";
+        let cmd = DERIVE_KEY_CMD;
         let (seed1, seed2) = (VALID_SEEDS[0].0, VALID_SEEDS[0].0);
         let stdin_flag = "-";
         let args_combos = [
@@ -357,7 +599,7 @@ mod tests {
 
     #[test]
     fn test_value_and_multiple_stdin_flags_fail() {
-        let cmd = "derive-key";
+        let cmd = DERIVE_KEY_CMD;
         let seed = VALID_SEEDS[0].0;
         let stdin_flag = "-";
         let args_combos = [
