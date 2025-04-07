@@ -205,7 +205,7 @@ fn descsum_polymod(symbols: &[u8]) -> u64 {
 
 /// Verify checksum at the end of the descriptor
 fn descsum_check(s: &str) -> bool {
-    if s.len() < 9 || !s.chars().nth(s.len() - 9).map_or(false, |c| c == '#') {
+    if s.len() < 9 || s.chars().nth(s.len() - 9) != Some('#') {
         return false;
     }
 
