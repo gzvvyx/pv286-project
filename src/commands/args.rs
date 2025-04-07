@@ -126,7 +126,7 @@ impl ScriptExpressionArgs {
         check_for_help(args)?;
         let mut args_iter = args.iter().peekable();
         let mut expr: Option<InputSource> = None;
-        let mut path: Option<String> = None;
+        let mut _path: Option<String> = None;
         let mut verify_checksum = false;
         let mut compute_checksum = false;
 

@@ -1,4 +1,6 @@
+use std::io;
 use std::io::BufRead;
+use std::io::Read;
 use std::str::FromStr;
 
 use crate::commands::args::{InputSource, ScriptExpressionArgs};
@@ -28,7 +30,29 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
     if let Some(input) = args.expr {
         let res = match input {
             InputSource::Stdin => {
-                return Ok(());
+                // Read from standard input
+                let mut buffer = String::new();
+                io::stdin()
+                    .read_to_string(&mut buffer)
+                    .map_err(|_| Bip380Error::IoError);
+                let expression = buffer.trim();
+
+                let (script, _) = match expression.split_once('#') {
+                    Some((script, checksum)) => (script.to_string(), Some(checksum)),
+                    None => (expression.to_string(), None),
+                };
+
+                // Perform syntax check
+                match expression_syntax_check(script.clone()) {
+                    Ok(_) => {}
+                    Err(err_msg) => return Err(err_msg),
+                };
+
+                match method {
+                    Method::ComputeCheckSum => compute_checksum(script),
+                    Method::VerifyCheckSum => verify_checksum(expression.to_string()),
+                }
+                // return Ok(());
             }
             InputSource::Cli(expression) => {
                 let (script, _) = match expression.clone().split_once('#') {
