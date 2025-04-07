@@ -147,13 +147,13 @@ pub struct ScriptExpressionArgs {
 impl ScriptExpressionArgs {
     pub fn parse(args: &[String]) -> Result<Self, Bip380Error> {
         check_for_help(args)?;
-        let mut args_iter = args.iter().peekable();
+        let args_iter = args.iter().peekable();
         let mut expr: Option<InputSource> = None;
         let mut _path: Option<String> = None;
         let mut verify_checksum = false;
         let mut compute_checksum = false;
 
-        while let Some(arg) = args_iter.next() {
+        for arg in args_iter {
             match arg.as_str() {
                 "--verify-checksum" => verify_checksum = true,
                 "--compute-checksum" => compute_checksum = true,

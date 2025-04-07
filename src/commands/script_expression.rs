@@ -1,5 +1,4 @@
 use std::io;
-use std::io::BufRead;
 use std::io::Read;
 use std::str::FromStr;
 
@@ -24,8 +23,12 @@ enum Method {
 pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380Error> {
     let method = if args.compute_checksum {
         Method::ComputeCheckSum
-    } else {
+    } else if args.verify_checksum {
         Method::VerifyCheckSum
+    } else {
+        return Err(Bip380Error::InvalidInput(
+            "Must specify --compute-checksum or --verify-checksum".into(),
+        ));
     };
 
     if let Some(input) = args.expr {
@@ -138,9 +141,7 @@ fn descsum_create(s: &str) -> Option<String> {
     let mut symbols = descsum_expand(s)?;
 
     // Append 8 zero symbols (checksum padding)
-    for _ in 0..8 {
-        symbols.push(0);
-    }
+    symbols.resize(symbols.len() + 8, 0);
 
     let polymod = descsum_polymod(&symbols) ^ 1;
 
@@ -186,9 +187,9 @@ fn descsum_polymod(symbols: &[u8]) -> u64 {
         let top = chk >> 35;
         chk = ((chk & 0x7FFFFFFFF) << 5) ^ value as u64;
 
-        for i in 0..5 {
+        for (i, generated) in GENERATOR.iter().enumerate() {
             if ((top >> i) & 1) != 0 {
-                chk ^= GENERATOR[i];
+                chk ^= generated;
             }
         }
     }
@@ -260,8 +261,8 @@ fn check_key(s: &str) -> Result<(), String> {
     let trimmed = s.trim();
 
     match evaluate_expression_key(trimmed) {
-        Ok(_) => return Ok(()),
-        Err(err) => return Err("Invalid key".to_string()),
+        Ok(_) => Ok(()),
+        Err(_) => Err("Invalid key".to_string()),
     }
 }
 
