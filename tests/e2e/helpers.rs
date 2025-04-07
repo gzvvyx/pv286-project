@@ -154,7 +154,7 @@ pub fn invalid_bip32_xpub_strategy() -> impl Strategy<Value = String> {
 }
 
 pub fn valid_derivation_path_strategy() -> impl Strategy<Value = String> {
-    r"(/\d+[hH']?)*(/\*[hH']?)?"
+    r"(/[0-9]+[hH']?)*(/\*[hH']?)?"
         .prop_map(|s| s.replace("'", "h")) // Normalize hardening
         .prop_filter("Valid path", |s| s.chars().all(|c| c.is_ascii()))
 }
@@ -168,7 +168,7 @@ pub fn invalid_derivation_path_strategy() -> impl Strategy<Value = String> {
 }
 
 pub fn valid_origin_strategy() -> impl Strategy<Value = String> {
-    string_regex(r"\[[0-9a-fA-F]{8}(?:/\d+[hH']?)*\]").expect("Invalid origin regex")
+    string_regex(r"\[[0-9a-fA-F]{8}(?:/[0-9]+[hH']?)*\]").expect("Invalid origin regex")
 }
 
 pub fn invalid_origin_strategy() -> impl Strategy<Value = String> {

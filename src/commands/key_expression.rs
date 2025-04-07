@@ -21,7 +21,7 @@ static KEY_EXPRESSION_RE: LazyLock<Regex> = LazyLock::new(|| {
                 (?:[0-9a-fA-F]{8})
 
                 # [Optional] Derivation path (BIP-380: /NUM or /NUMh path elements)
-                (?:(?:/\d+[hH']?)*)  # Supports h, H, or ' for hardened derivation
+                (?:(?:/[0-9]+[hH']?)*)  # Supports h, H, or ' for hardened derivation
             \])?  # Closing bracket (entire origin is optional)
 
             # The actual key (BIP-380: public or private key)
@@ -46,7 +46,7 @@ static KEY_EXPRESSION_RE: LazyLock<Regex> = LazyLock::new(|| {
                 )
                 # [Optional] Derivation path (BIP-380: derivation steps after extended key)
                 (?P<derivation_path>
-                    (?:/\d+[hH']?)*       # Standard steps with h/H/' hardening
+                    (?:/[0-9]+[hH']?)*       # Standard steps with h/H/' hardening
                     (?:/(?:\*[hH']?|\*))? # Wildcard: /* /*h /*H /*'
                 )?
             )

@@ -6,7 +6,6 @@ mod tests {
     };
     use proptest::prelude::{any, prop, prop_oneof, Just, Strategy};
     use proptest::proptest;
-    use proptest::string::string_regex;
 
     const SCRIPT_EXPRESSION_CMD: &str = "script-expression";
 
@@ -184,7 +183,7 @@ mod tests {
     //     });
     // }
 
-    #[test]
+        #[test]
     fn prop_invalid_script_expressions_should_fail() {
         proptest!(|(expr in invalid_script_expression_strategy())| {
             let output = run(&["script-expression", "--compute-checksum", &expr], None);
