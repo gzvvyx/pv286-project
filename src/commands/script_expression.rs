@@ -32,7 +32,7 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
             InputSource::Stdin => {
                 // Read from standard input
                 let mut buffer = String::new();
-                io::stdin()
+                let _ = io::stdin()
                     .read_to_string(&mut buffer)
                     .map_err(|_| Bip380Error::IoError);
                 let expression = buffer.trim();
