@@ -8,7 +8,15 @@ use std::env;
 use std::process;
 
 fn main() {
-    let args: Vec<String> = env::args().skip(1).collect();
+    let args: Vec<String> = env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string().unwrap_or_else(|_| {
+                eprintln!("Error: Invalid UTF-8 in argument");
+                process::exit(1);
+            })
+        })
+        .collect();
 
     match handle(&args) {
         Ok(_) => process::exit(0),
