@@ -173,17 +173,7 @@ mod tests {
         });
     }
 
-    // #[test]
-    // fn prop_valid_script_expressions_verify_checksum() {
-    //     proptest!(|(expr in valid_script_expression_strategy())| {
-    //         let checksum = compute_checksum(expr.clone()).expect("Checksum failed");
-    //         let full_expr = format!("{}#{}", expr, checksum);
-    //         let output = run(&["script-expression", "--verify-checksum", &full_expr], None);
-    //         assert_success(&output);
-    //     });
-    // }
-
-        #[test]
+    #[test]
     fn prop_invalid_script_expressions_should_fail() {
         proptest!(|(expr in invalid_script_expression_strategy())| {
             let output = run(&["script-expression", "--compute-checksum", &expr], None);
