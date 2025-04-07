@@ -93,48 +93,45 @@ fn expression_syntax_check(expression: String) -> Result<(), Bip380Error> {
 }
 
 // Handles flag for computing checksum
-fn compute_checksum(expression: String) -> Result<String, Bip380Error> {
-    let computed_checksum = calculate_checksum(expression);
+fn compute_checksum(expression: String) -> Result<(), Bip380Error> {
+    let computed_checksum = calculate_checksum(expression)
+        .ok_or_else(|| Bip380Error::InvalidInput("failed to calculate checksum".to_string()))?;
     println!("{}", computed_checksum.clone());
-    Ok(computed_checksum)
+    Ok(())
 }
 
 /// Handles flag for verifying checksum
-fn verify_checksum(expression: String) -> Result<String, Bip380Error> {
+fn verify_checksum(expression: String) -> Result<(), Bip380Error> {
     let (script, input_checksum) = match expression.clone().split_once('#') {
         Some((script, input_checksum)) => (script.to_string(), input_checksum.to_string()),
         None => (expression.clone(), "".to_string()),
     };
 
     if input_checksum.is_empty() {
-        return Err(Bip380Error::InvalidInput(
-            "Error: invalid checksum".to_string(),
-        ));
+        return Err(Bip380Error::InvalidInput("Invalid checksum".to_string()));
     }
 
-    let new_checksum = calculate_checksum(script);
-    let new_checksum = match new_checksum.clone().split_once('#') {
+    let new_checksum = match calculate_checksum(script)
+        .ok_or_else(|| Bip380Error::InvalidInput("failed to calculate checksum".to_string()))?
+        .split_once('#')
+    {
         Some((_, new_checksum)) => new_checksum.to_string(),
-        None => "".to_string(),
+        None => return Err(Bip380Error::InvalidInput("Invalid checksum".to_string())),
     };
 
     if new_checksum == input_checksum {
         println!("OK");
-        Ok("OK".to_string())
+        Ok(())
     } else {
         Err(Bip380Error::InvalidInput(
-            "Error: invalid checksum".to_string(),
+            "Checksums do not match".to_string(),
         ))
     }
 }
 
-fn calculate_checksum(input: String) -> String {
+fn calculate_checksum(input: String) -> Option<String> {
     let input = input.trim_matches('"');
-
-    match descsum_create(input) {
-        Some(output) => output.to_string(),
-        None => "None".to_string(),
-    }
+    descsum_create(input)
 }
 
 fn descsum_create(s: &str) -> Option<String> {
