@@ -3,9 +3,6 @@ use std::str::FromStr;
 
 use crate::commands::args::{InputSource, ScriptExpressionArgs};
 use crate::error::Bip380Error;
-use std::collections::HashMap;
-
-use bip32;
 
 const INPUT_CHARSET: &str = "0123456789()[],'/*abcdefgh@:$%{}IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~ijklmnopqrstuvwxyzABCDEFGH`#\"\\ ";
 const CHECKSUM_CHARSET: &str = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -22,7 +19,7 @@ enum Method {
 }
 
 pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380Error> {
-    let method = if args.compute_checksum == true {
+    let method = if args.compute_checksum {
         Method::ComputeCheckSum
     } else {
         Method::VerifyCheckSum
@@ -109,7 +106,7 @@ fn verify_checksum(expression: String) -> Result<String, Bip380Error> {
 fn calculate_checksum(input: String) -> String {
     let input = input.trim_matches('"');
 
-    match descsum_create(&input) {
+    match descsum_create(input) {
         Some(output) => output.to_string(),
         None => "None".to_string(),
     }
