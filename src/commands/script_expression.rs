@@ -4,6 +4,7 @@ use std::io::Read;
 use std::str::FromStr;
 
 use crate::commands::args::{InputSource, ScriptExpressionArgs};
+use crate::commands::key_expression::evaluate_expression_key;
 use crate::error::Bip380Error;
 
 const INPUT_CHARSET: &str = "0123456789()[],'/*abcdefgh@:$%{}IJKLMNOPQRSTUVWXYZ&+-.;<=>?!^_|~ijklmnopqrstuvwxyzABCDEFGH`#\"\\ ";
@@ -243,6 +244,9 @@ fn is_valid_expr(expr: &str, sh_depth: usize) -> Result<(), String> {
         if sh_depth >= 1 {
             return Err("Nested sh(sh(...)) expressions are not allowed".into());
         }
+        if inner.starts_with("raw(") {
+            return Err("Wrapping raw(...) in sh(...) is not allowed".into());
+        }
         return is_valid_expr(inner, sh_depth + 1);
     }
     if let Some(inner) = expr
@@ -258,19 +262,10 @@ fn is_valid_expr(expr: &str, sh_depth: usize) -> Result<(), String> {
 fn check_key(s: &str) -> Result<(), String> {
     let trimmed = s.trim();
 
-    if trimmed.is_empty() {
-        return Err("Key is empty or only whitespace".into());
+    match evaluate_expression_key(trimmed) {
+        Ok(_) => return Ok(()),
+        Err(err) => return Err("Invalid key".to_string()),
     }
-
-    if trimmed.contains(|c: char| c == ',' || c == '(' || c == ')') {
-        return Err("Key contains invalid characters".into());
-    }
-
-    if !trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err("Key must be hex".into());
-    }
-
-    Ok(())
 }
 
 fn check_hex(s: &str) -> Result<(), String> {
@@ -295,6 +290,10 @@ fn check_multi(s: &str) -> Result<(), String> {
 
     if k == 0 {
         return Err("multi() threshold k cannot be 0".into());
+    }
+
+    if k > 15 {
+        return Err("multi() threshold k cannot be higher than 15".into());
     }
 
     let keys = &parts[1..];
@@ -349,50 +348,53 @@ mod tests {
        }
 
     good_tests! {
-        test_valid_pk: "pk(abcdef)",
-        test_valid_pkh: "pkh(abcdef)",
+        test_valid_pk: "pk(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        test_valid_pkh: "pkh(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
         test_valid_raw: "raw(1234abcd)",
-        test_valid_multi: "multi(1,abcdef)",
-        test_valid_sh_nested: "sh(pk(abcdef))",
-        test_valid_sh_nested_pkh: "sh(pkh(abcdef0123456789))",
-        test_valid_sh_nested_raw: "sh(raw(deadbeef))",
-        test_valid_multi_1of2: "multi(1,abcdef0123456789,0123456789abcdef)",
-        test_valid_multi_2of3: "multi(2,abcdef0123456789,deadbeef,feedface)",
-        test_valid_multi_2of2: "multi(2,beef,deef)",
-        test_valid_nested_sh_multi: "sh(multi(2,abcdef0123456789,deadbeef,feedface))",
-        test_valid_spaces: "  sh(  pk( abcdef ) ) ",
+        test_valid_multi: "multi(1,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        test_valid_sh_nested: "sh(pk(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600))",
+        test_valid_sh_nested_pkh: "sh(pkh(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600))",
+        test_valid_multi_1of2: "multi(1,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        test_valid_multi_2of3: "multi(2,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        test_valid_multi_2of2: "multi(2,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        test_valid_nested_sh_multi: "sh(multi(2,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600))",
+        test_valid_spaces: "  sh(  pk( 0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600 ) ) ",
     }
 
     bad_tests! {
-        test_unknown_prefix: "spk(abcdef)",
+        test_unknown_prefix: "spk(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
         test_malformed_expr: "pkabcdef",
         test_missing_parens: "pk(abcdef",
         test_empty_expr: "",
         test_empty_pk: "pk()",
         raw_with_nohex: "raw(zzzz)",
+        test_sh_nested_raw: "sh(raw(deadbeef))",
         multi_no_keys: "multi(2)",
         test_multi_missing_args: "multi()",
-        test_multi_threshold_larger: "multi(3,aa,bb)",
-        test_multi_threshold_zero: "multi(0,aa,bb,cc)",
-        test_invalid_threshold: "multi(a,aa,bb)",
-        multi_missing_threshold: "multi(abcdef0123)",
-        multi_threshold_too_high: "multi(3,abcdef)",
-        multi_threshold_zero: "multi(0,abcdef0123)",
-        multi_not_enough_keys: "multi(2,abc)",
+        test_multi_threshold_larger: "multi(3,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        test_multi_threshold_zero: "multi(0,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        test_invalid_threshold: "multi(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        multi_missing_threshold: "multi(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        multi_threshold_too_high: "multi(3,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        multi_threshold_zero: "multi(0,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        multi_not_enough_keys: "multi(2,0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
         multi_invalid_key: "multi(1,!!nothex!!)",
-        sh_invalid_inner: "sh(pz(abcdef))",
-        nested_sh_missing_paren: "sh(pk(abcdef)",
+        sh_invalid_inner: "sh(pz(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600))",
+        nested_sh_missing_paren: "sh(pk(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
         raw_empty: "raw()",
         pk_empty: "pk( )",
         pkh_empty: "pkh()",
         sh_empty: "sh()",
         multi_no_args: "multi()",
-        malformed_nested: "pk(sh(abcdef))",
-        sh_with_key : "sh(beef)",
+        malformed_nested: "pk(sh(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600))",
+        sh_with_key : "sh(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
         sh_with_hex : "sh(abdef123)",
         sh_in_sh : "sh(sh(raw(beef)))",
-        spaces_in_keyword : "p h k(beef)",
-        spaces_in_keyword_in_sh : "sh(p h k(beef))",
-        spaces_in_sh_keyword : " s h (phk(beef))",
+        spaces_in_keyword : "p h k(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600)",
+        spaces_in_keyword_in_sh : "sh(p h k(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600))",
+        spaces_in_sh_keyword : " s h (phk(0260b2003c386519fc9eadf2b5cf124dd8eea4c4e68d5e154050a9346ea98ce600))",
+        test_sh_wrapping_raw_direct: "sh(raw(deadbeef))",
+        test_sh_wrapping_raw_empty: "sh(raw())",
+        test_sh_wrapping_raw_weird: "sh(raw(  deadbeef  ))"
     }
 }
