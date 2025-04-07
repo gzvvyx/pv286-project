@@ -1,10 +1,15 @@
 use crate::error::Bip380Error;
 
-// TODO check this?
 pub fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, Bip380Error> {
     if hex.len() % 2 != 0 {
         return Err(Bip380Error::InvalidInput(
             "Hex string must have even length".to_string(),
+        ));
+    }
+
+    if hex.chars().any(|c| !c.is_ascii_hexdigit()) {
+        return Err(Bip380Error::InvalidInput(
+            "Hex string contains non-hexadecimal characters".to_string(),
         ));
     }
 
@@ -28,6 +33,35 @@ pub fn remove_tabs_and_spaces(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use proptest::prelude::proptest;
+
+    proptest! {
+        #[test]
+        fn test_prop_doesnt_crash(hex in "\\PC*") {
+            // This test is just to ensure that the function doesn't panic or crash
+            // when given a random string. It doesn't check for correctness.
+            let _ = hex_to_bytes(&hex);
+        }
+
+        #[test]
+        fn test_prop_invalid_hex(hex in "[^0-9a-fA-F]+") {
+            // This test is to ensure that the function returns an error for invalid hex strings
+            let result = hex_to_bytes(&hex);
+            assert!(result.is_err(), "Expected error for invalid hex string");
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn test_prop_spaces_and_tabs_removed(input in ".*") {
+            // This test is to ensure that the function correctly removes spaces and tabs
+            println!("Input: {:?}", input);
+            let result = remove_tabs_and_spaces(&input);
+            assert!(!result.contains(' '), "Expected no spaces in result");
+            assert!(!result.contains('\t'), "Expected no tabs in result");
+        }
+    }
 
     #[test]
     fn test_hex_to_bytes() {
@@ -57,5 +91,20 @@ mod tests {
     #[test]
     fn test_hex_to_bytes_empty() {
         assert_eq!(hex_to_bytes("").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn test_hex_empty() {
+        let input = "";
+        assert_eq!(hex_to_bytes(input).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn test_hex_nonascii() {
+        let input = "aábc";
+        assert!(
+            hex_to_bytes(input).is_err(),
+            "Expected error for non-ASCII input"
+        );
     }
 }
