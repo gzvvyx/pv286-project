@@ -114,6 +114,12 @@ fn verify_checksum(expression: String) -> Result<(), Bip380Error> {
         return Err(Bip380Error::InvalidInput("Invalid checksum".to_string()));
     }
 
+    if !descsum_check(&expression) {
+        return Err(Bip380Error::InvalidInput(
+            "Checksum is not valid".to_string(),
+        ));
+    }
+
     let new_checksum = match calculate_checksum(script)
         .ok_or_else(|| Bip380Error::InvalidInput("failed to calculate checksum".to_string()))?
         .split_once('#')
