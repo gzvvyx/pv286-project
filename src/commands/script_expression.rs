@@ -56,7 +56,6 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
                     Method::ComputeCheckSum => compute_checksum(script),
                     Method::VerifyCheckSum => verify_checksum(expression.to_string()),
                 }
-                // return Ok(());
             }
             InputSource::Cli(expression) => {
                 let (script, _) = match expression.clone().split_once('#') {
@@ -84,7 +83,6 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
         }
     }
 
-    // fixme
     Ok(())
 }
 
