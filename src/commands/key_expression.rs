@@ -1,6 +1,7 @@
 use regex::Regex;
 use std::io::BufRead;
 use std::str::FromStr;
+use std::sync::LazyLock;
 
 use crate::commands::args::{InputSource, KeyExpressionArgs};
 use crate::error::Bip380Error;
@@ -9,41 +10,7 @@ use base58::FromBase58;
 use bip32::ExtendedKey;
 use sha2::{Digest, Sha256};
 
-pub fn handle_key_expression(args: KeyExpressionArgs) -> Result<(), Bip380Error> {
-    match args.input {
-        InputSource::Stdin => {
-            let stdin = std::io::stdin();
-            let mut handle = stdin.lock();
-
-            loop {
-                let mut value = String::new();
-                let bytes_read = handle.read_line(&mut value)?;
-                if bytes_read == 0 {
-                    break; // EOF
-                }
-                let value = value.trim().to_string();
-                if value.is_empty() {
-                    continue; // Ignore empty lines
-                }
-                let _ = evaluate_expression_key(&value)?;
-
-                print_expression_key(&value);
-            }
-        }
-        InputSource::Cli(value) => {
-            let _ = evaluate_expression_key(&value)?;
-            print_expression_key(&value);
-        }
-    };
-
-    Ok(())
-}
-
-fn print_expression_key(expr: &str) {
-    println!("{}", expr);
-}
-
-fn create_key_regex() -> Regex {
+static KEY_EXPRESSION_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?x)  # Enable verbose mode with whitespace and comments
             ^
@@ -87,12 +54,43 @@ fn create_key_regex() -> Regex {
             ",
     )
     .expect("Regex failed to compile")
+});
+
+pub fn handle_key_expression(args: KeyExpressionArgs) -> Result<(), Bip380Error> {
+    match args.input {
+        InputSource::Stdin => {
+            let stdin = std::io::stdin();
+            let mut handle = stdin.lock();
+
+            loop {
+                let mut value = String::new();
+                let bytes_read = handle.read_line(&mut value)?;
+                if bytes_read == 0 {
+                    break; // EOF
+                }
+                let value = value.trim().to_string();
+                if value.is_empty() {
+                    continue; // Ignore empty lines
+                }
+                evaluate_expression_key(&value)?;
+                print_expression_key(&value);
+            }
+        }
+        InputSource::Cli(value) => {
+            evaluate_expression_key(&value)?;
+            print_expression_key(&value);
+        }
+    };
+
+    Ok(())
+}
+
+fn print_expression_key(expr: &str) {
+    println!("{}", expr);
 }
 
 fn evaluate_expression_key(expr: &str) -> Result<&str, Bip380Error> {
-    let re = create_key_regex();
-
-    let captures = re
+    let captures = KEY_EXPRESSION_RE
         .captures(expr)
         .ok_or_else(|| Bip380Error::InvalidInput(format!("Invalid expression format: {}", expr)))?;
 
