@@ -30,13 +30,14 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
 
     if let Some(input) = args.expr {
         let res = match input {
-            InputSource::Stdin => Ok("checksum".to_string()),
+            InputSource::Stdin => {
+                return Ok(());
+            }
             InputSource::Cli(expression) => {
                 let (script, _) = match expression.clone().split_once('#') {
                     Some((script, checksum)) => (script.to_string(), Some(checksum)),
                     None => (expression.clone(), None),
                 };
-                // println!("script {:?} og expression {:?}", script, expression);
                 match expression_syntax_check(script.clone()) {
                     Ok(_) => {}
                     Err(err_msg) => return Err(err_msg),
@@ -53,12 +54,13 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
                 return Ok(());
             }
             Err(err) => {
-                return err;
+                return Err(err);
             }
         }
     }
 
-    // Ok(())
+    // fixme
+    Ok(())
 }
 
 fn expression_syntax_check(expression: String) -> Result<(), Bip380Error> {
@@ -68,12 +70,14 @@ fn expression_syntax_check(expression: String) -> Result<(), Bip380Error> {
     }
 }
 
+// Handles flag for computing checksum
 fn compute_checksum(expression: String) -> Result<String, Bip380Error> {
     let computed_checksum = calculate_checksum(expression);
     println!("{}", computed_checksum.clone());
     Ok(computed_checksum)
 }
 
+/// Handles flag for verifying checksum
 fn verify_checksum(expression: String) -> Result<String, Bip380Error> {
     let (script, input_checksum) = match expression.clone().split_once('#') {
         Some((script, input_checksum)) => (script.to_string(), input_checksum.to_string()),
@@ -81,26 +85,21 @@ fn verify_checksum(expression: String) -> Result<String, Bip380Error> {
     };
 
     if input_checksum.is_empty() {
-        // println!("Error: no checksum");
         return Err(Bip380Error::InvalidInput(
             "Error: invalid checksum".to_string(),
         ));
     }
 
     let new_checksum = calculate_checksum(script);
-    // println!("new checksum {:?}", new_checksum);
     let new_checksum = match new_checksum.clone().split_once('#') {
-        Some((_, new_checksum)) => (new_checksum.to_string()),
-        None => ("".to_string()),
+        Some((_, new_checksum)) => new_checksum.to_string(),
+        None => "".to_string(),
     };
-
-    // println!("new checksum {:?}", new_checksum.clone());
 
     if new_checksum == input_checksum {
         println!("OK");
         Ok("OK".to_string())
     } else {
-        // println!("Error invalid checksum");
         Err(Bip380Error::InvalidInput(
             "Error: invalid checksum".to_string(),
         ))
