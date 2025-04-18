@@ -151,7 +151,7 @@ mod tests {
             .skip(1) // Skip empty first element from leading '/'
             .map(ChildNumber::from_str)
             .collect::<Result<Vec<_>, _>>()
-            .expect(&format!("Failed to parse derivation path: {}", path))
+            .unwrap_or_else(|_| panic!("Failed to parse derivation path: {}", path))
     }
 
     fn expected_output_from_seed(seed: &str, path: Option<&str>) -> String {

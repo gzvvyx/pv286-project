@@ -5,10 +5,7 @@ mod tests {
         valid_key_expression_strategy,
     };
 
-    use proptest::{
-        prelude::{any, prop, prop_oneof, proptest, Strategy},
-        string::string_regex,
-    };
+    use proptest::prelude::proptest;
 
     const KEY_EXPRESSION_CMD: &str = "key-expression";
 
