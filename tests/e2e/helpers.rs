@@ -53,8 +53,8 @@ pub fn assert_failure(output: &Output) {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-output.status.code().is_some_and(|c| c > 0),
-"Expected some exit code that is not 0 but got {:?}:\nSTDOUT:\n{}\nSTDERR:\n{}",
+        output.status.code().is_some_and(|c| c > 0),
+        "Expected some exit code that is not 0 but got {:?}:\nSTDOUT:\n{}\nSTDERR:\n{}",
         output.status.code(),
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
@@ -283,5 +283,5 @@ pub fn invalid_key_expression_strategy() -> impl Strategy<Value = String> {
 }
 
 pub fn format_seed(seed: &str) -> String {
-    seed.replace(&[' ', '\t'], "")
+    seed.replace([' ', '\t'], "")
 }
