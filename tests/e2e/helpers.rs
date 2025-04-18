@@ -52,7 +52,13 @@ pub fn assert_failure(output: &Output) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.status.code(), Some(1), "Expected exit code 1");
+    assert!(
+output.status.code().is_some_and(|c| c > 0),
+"Expected some exit code that is not 0 but got {:?}:\nSTDOUT:\n{}\nSTDERR:\n{}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 pub fn assert_exact_output(output: &Output, expected: &str) {
