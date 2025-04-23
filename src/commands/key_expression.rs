@@ -5,9 +5,10 @@ use std::sync::LazyLock;
 
 use crate::commands::args::{InputSource, KeyExpressionArgs};
 use crate::error::Bip380Error;
+use crate::utils::additional_extended_key_validation;
 
 use base58::FromBase58;
-use bip32::ExtendedKey;
+use bip32::{ExtendedKey, XPrv, XPub};
 use sha2::{Digest, Sha256};
 
 static KEY_EXPRESSION_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -138,7 +139,21 @@ fn evaluate_wif_key(key: &str) -> Result<&str, Bip380Error> {
 
 fn evaluate_ext_key(key: &str) -> Result<&str, Bip380Error> {
     match ExtendedKey::from_str(key) {
-        Ok(_) => Ok(key),
+        Ok(extended_key) => {
+            additional_extended_key_validation(&extended_key)?;
+            if extended_key.prefix.is_private() {
+                XPrv::try_from(extended_key)?;
+                Ok(key)
+            } else if extended_key.prefix.is_public() {
+                XPub::try_from(extended_key)?;
+                Ok(key)
+            } else {
+                return Err(Bip380Error::InvalidInput(format!(
+                    "Invalid extended key format: {}",
+                    key
+                )));
+            }
+        }
         Err(_) => Err(Bip380Error::InvalidInput(format!(
             "Invalid extended key format: {}",
             key
@@ -244,7 +259,7 @@ mod tests {
         key_origin_no_key: "[deadbeef]",
         invalid_key_format: "invalidkeyformat",
         empty_key: "",
-xpub_prvkey_mismatch: "xpub661MyMwAqRbcEYS8w7XLSVeEsBXy79zSzH1J8vCdxAZningWLdN3zgtU6LBpB85b3D2yc8sfvZU521AAwdZafEz7mnzBBsz4wKY5fTtTQBm",
+        xpub_prvkey_mismatch: "xpub661MyMwAqRbcEYS8w7XLSVeEsBXy79zSzH1J8vCdxAZningWLdN3zgtU6LBpB85b3D2yc8sfvZU521AAwdZafEz7mnzBBsz4wKY5fTtTQBm",
         xprv_pubkey_mismatch: "xprv9s21ZrQH143K24Mfq5zL5MhWK9hUhhGbd45hLXo2Pq2oqzMMo63oStZzFGTQQD3dC4H2D5GBj7vWvSQaaBv5cxi9gafk7NF3pnBju6dwKvH",
         invalid_pubkey_prefix_04: "xpub661MyMwAqRbcEYS8w7XLSVeEsBXy79zSzH1J8vCdxAZningWLdN3zgtU6Txnt3siSujt9RCVYsx4qHZGc62TG4McvMGcAUjeuwZdduYEvFn",
         invalid_prvkey_prefix_04: "xprv9s21ZrQH143K24Mfq5zL5MhWK9hUhhGbd45hLXo2Pq2oqzMMo63oStZzFGpWnsj83BHtEy5Zt8CcDr1UiRXuWCmTQLxEK9vbz5gPstX92JQ",

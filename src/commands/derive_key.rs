@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use crate::commands::args::{DeriveKeyArgs, InputSource};
 use crate::error::Bip380Error;
-use crate::utils::{hex_to_bytes, remove_tabs_and_spaces};
+use crate::utils::{additional_extended_key_validation, hex_to_bytes, remove_tabs_and_spaces};
 
 use bip32::{ChildNumber, DerivationPath, ExtendedKey, Prefix, XPrv, XPub};
 
@@ -79,6 +79,7 @@ fn derive_keys_from(
 ) -> Result<(XPub, Option<XPrv>), Bip380Error> {
     match ExtendedKey::from_str(input) {
         Ok(extended_key) => {
+            additional_extended_key_validation(&extended_key)?;
             if extended_key.prefix.is_private() {
                 let xprv = if let Some(p) = path {
                     derive_xprv_from_path(XPrv::try_from(extended_key)?, p)?
