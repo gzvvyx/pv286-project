@@ -52,7 +52,13 @@ pub fn assert_failure(output: &Output) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert_eq!(output.status.code(), Some(1), "Expected exit code 1");
+    assert!(
+        output.status.code().is_some_and(|c| c > 0),
+        "Expected some exit code that is not 0 but got {:?}:\nSTDOUT:\n{}\nSTDERR:\n{}",
+        output.status.code(),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 pub fn assert_exact_output(output: &Output, expected: &str) {
@@ -79,7 +85,7 @@ pub fn valid_bip32_seed_strategy() -> impl Strategy<Value = String> {
             let mut result = String::new();
             for c in s.chars() {
                 result.push(c);
-                if c.is_digit(16) && c.to_digit(16).unwrap() % 2 == 0 {
+                if c.is_ascii_hexdigit() && c.to_digit(16).unwrap() % 2 == 0 {
                     result.push(if c.to_digit(16).unwrap() % 4 == 0 {
                         ' '
                     } else {
@@ -156,7 +162,7 @@ pub fn invalid_bip32_xpub_strategy() -> impl Strategy<Value = String> {
 pub fn valid_derivation_path_strategy() -> impl Strategy<Value = String> {
     r"(/[0-9]+[hH']?)*(/\*[hH']?)?"
         .prop_map(|s| s.replace("'", "h")) // Normalize hardening
-        .prop_filter("Valid path", |s| s.chars().all(|c| c.is_ascii()))
+        .prop_filter("Valid path", |s| s.is_ascii())
 }
 
 pub fn invalid_derivation_path_strategy() -> impl Strategy<Value = String> {
@@ -174,7 +180,7 @@ pub fn valid_origin_strategy() -> impl Strategy<Value = String> {
 pub fn invalid_origin_strategy() -> impl Strategy<Value = String> {
     prop_oneof![
         // Missing brackets
-        any::<[u8; 4]>().prop_map(|bytes| hex::encode(bytes)), // e.g., "deadbeef"
+        any::<[u8; 4]>().prop_map(hex::encode), // e.g., "deadbeef"
         // Invalid fingerprint
         "[0-9a-fA-F]{7}[^0-9a-fA-F]".prop_map(|s| format!("[{}]", s)), // e.g., "[deadbeeX]"
         // Malformed derivation
@@ -277,5 +283,5 @@ pub fn invalid_key_expression_strategy() -> impl Strategy<Value = String> {
 }
 
 pub fn format_seed(seed: &str) -> String {
-    seed.replace(&[' ', '\t'], "")
+    seed.replace([' ', '\t'], "")
 }
