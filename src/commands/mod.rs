@@ -50,16 +50,3 @@ fn parse_command(args: &[String]) -> Result<Command, Bip380Error> {
         )),
     }
 }
-
-// // TODO move to its own file
-// fn handle_key_expression(args: KeyExpressionArgs) -> Result<(), Bip380Error> {
-//     println!("[PLACEHOLDER] Handling key-expression with args: {:?}",);
-//     Ok(())
-// }
-// fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380Error> {
-//     println!(
-//         "[PLACEHOLDER] Handling script-expression with args: {:?}",
-//         args
-//     );
-//     Ok(())
-// }

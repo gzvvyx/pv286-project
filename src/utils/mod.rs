@@ -1,3 +1,5 @@
+use bip32::{ChildNumber, ExtendedKey};
+
 use crate::error::Bip380Error;
 
 pub fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, Bip380Error> {
@@ -28,6 +30,21 @@ pub fn remove_tabs_and_spaces(input: &str) -> String {
         .split(|c| [' ', '\t'].contains(&c))
         .collect::<Vec<&str>>()
         .join("")
+}
+
+/// Function to validate the extended key as bip32-0.5.3 crate does not currently properly validate
+/// the extended key as per BIP380.
+pub fn additional_extended_key_validation(extended_key: &ExtendedKey) -> Result<(), Bip380Error> {
+    if extended_key.attrs.depth == 0
+        && (extended_key.attrs.parent_fingerprint != [0; 4]
+            || extended_key.attrs.child_number != ChildNumber::from(0))
+    {
+        return Err(Bip380Error::InvalidInput(
+            "Extended key with depth 0 must have parent fingerprint and child number both set to 0"
+                .to_string(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
