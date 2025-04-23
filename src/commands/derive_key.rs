@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use crate::commands::args::{DeriveKeyArgs, InputSource};
 use crate::error::Bip380Error;
-use crate::utils::{hex_to_bytes, remove_tabs_and_spaces};
+use crate::utils::{additional_extended_key_validation, hex_to_bytes, remove_tabs_and_spaces};
 
 use bip32::{ChildNumber, DerivationPath, ExtendedKey, Prefix, XPrv, XPub};
 
@@ -79,6 +79,7 @@ fn derive_keys_from(
 ) -> Result<(XPub, Option<XPrv>), Bip380Error> {
     match ExtendedKey::from_str(input) {
         Ok(extended_key) => {
+            additional_extended_key_validation(&extended_key)?;
             if extended_key.prefix.is_private() {
                 let xprv = if let Some(p) = path {
                     derive_xprv_from_path(XPrv::try_from(extended_key)?, p)?
@@ -192,6 +193,22 @@ mod tests {
         test_invalid_xpub: ("xpub_not", None),
         test_path_without_key: ("", Some("0/1".to_string())),
         test_malformed_path: ("000102030405060708090a0b0c0d0e0f", Some("m/0'/bad/5".to_string())),
-        test_non_ascii_input: ("こんにちは世界", None)
+        test_non_ascii_input: ("こんにちは世界", None),
+        test_pubkey_prvkey_mismatch_1: ("xpub661MyMwAqRbcEYS8w7XLSVeEsBXy79zSzH1J8vCdxAZningWLdN3zgtU6LBpB85b3D2yc8sfvZU521AAwdZafEz7mnzBBsz4wKY5fTtTQBm", None),
+        test_pubkey_prvkey_mismatch_2: ("xprv9s21ZrQH143K24Mfq5zL5MhWK9hUhhGbd45hLXo2Pq2oqzMMo63oStZzFGTQQD3dC4H2D5GBj7vWvSQaaBv5cxi9gafk7NF3pnBju6dwKvH", None),
+        test_invalid_pubkey_prefix_04: ("xpub661MyMwAqRbcEYS8w7XLSVeEsBXy79zSzH1J8vCdxAZningWLdN3zgtU6Txnt3siSujt9RCVYsx4qHZGc62TG4McvMGcAUjeuwZdduYEvFn", None),
+        test_invalid_prvkey_prefix_04: ("xprv9s21ZrQH143K24Mfq5zL5MhWK9hUhhGbd45hLXo2Pq2oqzMMo63oStZzFGpWnsj83BHtEy5Zt8CcDr1UiRXuWCmTQLxEK9vbz5gPstX92JQ", None),
+        test_invalid_pubkey_prefix_01: ("xpub661MyMwAqRbcEYS8w7XLSVeEsBXy79zSzH1J8vCdxAZningWLdN3zgtU6N8ZMMXctdiCjxTNq964yKkwrkBJJwpzZS4HS2fxvyYUA4q2Xe4", None),
+        test_invalid_prvkey_prefix_01: ("xprv9s21ZrQH143K24Mfq5zL5MhWK9hUhhGbd45hLXo2Pq2oqzMMo63oStZzFAzHGBP2UuGCqWLTAPLcMtD9y5gkZ6Eq3Rjuahrv17fEQ3Qen6J", None),
+        test_zero_depth_nonzero_parent_fingerprint_1: ("xprv9s2SPatNQ9Vc6GTbVMFPFo7jsaZySyzk7L8n2uqKXJen3KUmvQNTuLh3fhZMBoG3G4ZW1N2kZuHEPY53qmbZzCHshoQnNf4GvELZfqTUrcv", None),
+        test_zero_depth_nonzero_parent_fingerprint_2: ("xpub661no6RGEX3uJkY4bNnPcw4URcQTrSibUZ4NqJEw5eBkv7ovTwgiT91XX27VbEXGENhYRCf7hyEbWrR3FewATdCEebj6znwMfQkhRYHRLpJ", None),
+        test_zero_depth_nonzero_index_1: ("xprv9s21ZrQH4r4TsiLvyLXqM9P7k1K3EYhA1kkD6xuquB5i39AU8KF42acDyL3qsDbU9NmZn6MsGSUYZEsuoePmjzsB3eFKSUEh3Gu1N3cqVUN", None),
+        test_zero_depth_nonzero_index_2: ("xpub661MyMwAuDcm6CRQ5N4qiHKrJ39Xe1R1NyfouMKTTWcguwVcfrZJaNvhpebzGerh7gucBvzEQWRugZDuDXjNDRmXzSZe4c7mnTK97pTvGS8", None),
+        test_unknown_extended_key_version_1: ("DMwo58pR1QLEFihHiXPVykYB6fJmsTeHvyTp7hRThAtCX8CvYzgPcn8XnmdfHGMQzT7ayAmfo4z3gY5KfbrZWZ6St24UVf2Qgo6oujFktLHdHY4", None),
+        test_unknown_extended_key_version_2: ("DMwo58pR1QLEFihHiXPVykYB6fJmsTeHvyTp7hRThAtCX8CvYzgPcn8XnmdfHPmHJiEDXkTiJTVV9rHEBUem2mwVbbNfvT2MTcAqj3nesx8uBf9", None),
+        test_invalid_private_key_0: ("xprv9s21ZrQH143K24Mfq5zL5MhWK9hUhhGbd45hLXo2Pq2oqzMMo63oStZzF93Y5wvzdUayhgkkFoicQZcP3y52uPPxFnfoLZB21Teqt1VvEHx", None),
+        test_invalid_private_key_n: ("xprv9s21ZrQH143K24Mfq5zL5MhWK9hUhhGbd45hLXo2Pq2oqzMMo63oStZzFAzHGBP2UuGCqWLTAPLcMtD5SDKr24z3aiUvKr9bJpdrcLg1y3G", None),
+        test_invalid_pubkey_020000: ("xpub661MyMwAqRbcEYS8w7XLSVeEsBXy79zSzH1J8vCdxAZningWLdN3zgtU6Q5JXayek4PRsn35jii4veMimro1xefsM58PgBMrvdYre8QyULY", None),
+        test_invalid_checksum: ("xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHL", None)
     }
 }
