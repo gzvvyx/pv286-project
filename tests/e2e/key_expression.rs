@@ -86,6 +86,7 @@ mod tests {
     ];
 
     const INVALID_XKEY: [&str; 25] = [
+    const INVALID_XKEY: [&str; 25] = [
         // testnetnet xkeys
         "tprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc",
         "tpubA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc",
