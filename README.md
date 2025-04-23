@@ -129,6 +129,14 @@ The project uses the following Rust crates:
 - **`bip32`**: For BIP 32 key derivation and handling.
 - **`base58`**: For Base58 encoding and decoding.
 - **`sha2`**: For SHA-256 hash computations.
+- **`regex`**: For parsing and validating patterns in key and script expressions.
+
+### Development Dependencies
+
+The following crates are used for development and testing purposes:
+
+- **`proptest`**: For property-based testing to ensure robustness and correctness of the implementation.
+- **`hex`**: For working with hexadecimal encoding and decoding in tests.
 
 ---
 
