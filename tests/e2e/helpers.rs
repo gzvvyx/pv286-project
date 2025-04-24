@@ -160,7 +160,7 @@ pub fn invalid_bip32_xpub_strategy() -> impl Strategy<Value = String> {
 }
 
 pub fn valid_derivation_path_strategy() -> impl Strategy<Value = String> {
-    r"(/[0-9]+[hH']?)*(/\*[hH']?)?"
+    r"(/[0-9]{1,10}[hH']?)*(/\*[hH']?)?"
         .prop_map(|s| s.replace("'", "h")) // Normalize hardening
         .prop_filter("Valid path", |s| s.chars().all(|c| c.is_ascii()))
         .prop_filter("Valid indices", |s| {
@@ -168,7 +168,9 @@ pub fn valid_derivation_path_strategy() -> impl Strategy<Value = String> {
                 .filter(|seg| !seg.is_empty() && !seg.contains('*'))
                 .all(|seg| {
                     let digits = seg.trim_end_matches(|c| c == 'h' || c == 'H');
-                    digits.parse::<u32>().map_or(false, |n| n <= 2_147_483_647)
+                    digits
+                        .parse::<u32>()
+                        .map_or(false, |n| n <= i32::MAX as u32)
                 })
         })
 }
@@ -191,7 +193,9 @@ pub fn valid_origin_strategy() -> impl Strategy<Value = String> {
 
         parts.all(|seg| {
             let digits = seg.trim_end_matches(|c| c == 'h' || c == 'H');
-            digits.parse::<u32>().map_or(false, |n| n <= 2_147_483_647)
+            digits
+                .parse::<u32>()
+                .map_or(false, |n| n <= i32::MAX as u32)
         })
     })
 }

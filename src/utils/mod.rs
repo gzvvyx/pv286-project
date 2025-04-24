@@ -1,6 +1,6 @@
-use bip32::{ChildNumber, ExtendedKey};
-
 use crate::error::Bip380Error;
+use bip32::{ChildNumber, ExtendedKey};
+use std::str::FromStr;
 
 pub fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, Bip380Error> {
     if hex.len() % 2 != 0 {
@@ -45,6 +45,27 @@ pub fn additional_extended_key_validation(extended_key: &ExtendedKey) -> Result<
         ));
     }
     Ok(())
+}
+
+pub fn remove_hardened_indicators(input: &str) -> String {
+    let input = input
+        .chars()
+        .filter(|c| !['\'', 'h', 'H', '*'].contains(c))
+        .collect::<String>();
+
+    // Remove trailing slash from indicator denoting children
+    match input.ends_with('/') {
+        true => input[..input.len() - 1].to_string(),
+        false => input,
+    }
+}
+
+pub fn parse_derivation_path(path: &str) -> Result<Vec<ChildNumber>, Bip380Error> {
+    path.split('/')
+        .skip(1) // Skip empty first element from leading '/'
+        .map(ChildNumber::from_str)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Into::into)
 }
 
 #[cfg(test)]

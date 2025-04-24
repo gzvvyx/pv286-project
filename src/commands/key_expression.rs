@@ -5,7 +5,9 @@ use std::sync::LazyLock;
 
 use crate::commands::args::{InputSource, KeyExpressionArgs};
 use crate::error::Bip380Error;
-use crate::utils::additional_extended_key_validation;
+use crate::utils::{
+    additional_extended_key_validation, parse_derivation_path, remove_hardened_indicators,
+};
 
 use base58::FromBase58;
 use bip32::{ExtendedKey, XPrv, XPub};
@@ -22,7 +24,7 @@ static KEY_EXPRESSION_RE: LazyLock<Regex> = LazyLock::new(|| {
                 (?:[0-9a-fA-F]{8})
 
                 # [Optional] Derivation path (BIP-380: /NUM or /NUMh path elements)
-                (?:(?:/[0-9]+[hH']?)*)  # Supports h, H, or ' for hardened derivation
+                (?<origin_path>(?:/[0-9]+[hH']?)*)  # Supports h, H, or ' for hardened derivation
             \])?  # Closing bracket (entire origin is optional)
 
             # The actual key (BIP-380: public or private key)
@@ -95,6 +97,13 @@ pub fn evaluate_expression_key(expr: &str) -> Result<&str, Bip380Error> {
         .captures(expr)
         .ok_or_else(|| Bip380Error::InvalidInput(format!("Invalid expression format: {}", expr)))?;
 
+    if let Some(path) = captures.name("derivation_path") {
+        check_overflow_in_path(&remove_hardened_indicators(path.as_str()))?;
+    }
+    if let Some(path) = captures.name("origin_path") {
+        check_overflow_in_path(&remove_hardened_indicators(path.as_str()))?;
+    }
+
     // Double-check, we dont trust regex
     if let Some(pub_key) = captures.name("pub_key") {
         evaluate_pubkey(pub_key.as_str())
@@ -109,6 +118,20 @@ pub fn evaluate_expression_key(expr: &str) -> Result<&str, Bip380Error> {
             expr
         )))
     }
+}
+
+fn check_overflow_in_path(path: &str) -> Result<(), Bip380Error> {
+    let parts = parse_derivation_path(path)?;
+
+    for part in parts {
+        if part.is_hardened() {
+            return Err(Bip380Error::InvalidInput(format!(
+                "Invalid child number: {}",
+                part
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn evaluate_pubkey(key: &str) -> Result<&str, Bip380Error> {
