@@ -162,7 +162,15 @@ pub fn invalid_bip32_xpub_strategy() -> impl Strategy<Value = String> {
 pub fn valid_derivation_path_strategy() -> impl Strategy<Value = String> {
     r"(/[0-9]+[hH']?)*(/\*[hH']?)?"
         .prop_map(|s| s.replace("'", "h")) // Normalize hardening
-        .prop_filter("Valid path", |s| s.is_ascii())
+        .prop_filter("Valid path", |s| s.chars().all(|c| c.is_ascii()))
+        .prop_filter("Valid indices", |s| {
+            s.split('/')
+                .filter(|seg| !seg.is_empty() && !seg.contains('*'))
+                .all(|seg| {
+                    let digits = seg.trim_end_matches(|c| c == 'h' || c == 'H');
+                    digits.parse::<u32>().map_or(false, |n| n <= 2_147_483_647)
+                })
+        })
 }
 
 pub fn invalid_derivation_path_strategy() -> impl Strategy<Value = String> {
@@ -174,7 +182,18 @@ pub fn invalid_derivation_path_strategy() -> impl Strategy<Value = String> {
 }
 
 pub fn valid_origin_strategy() -> impl Strategy<Value = String> {
-    string_regex(r"\[[0-9a-fA-F]{8}(?:/[0-9]+[hH']?)*\]").expect("Invalid origin regex")
+    r"\[[0-9a-fA-F]{8}(?:/[0-9]+[hH']?){0,10}\]".prop_filter("Valid origin indices", |s| {
+        // Trim leading '[', trailing ']', then split by '/'
+        let inner = &s[1..s.len() - 1]; // safely removes [ and ]
+        let mut parts = inner.split('/');
+
+        let _fingerprint = parts.next(); // skip the 8-char hex fingerprint
+
+        parts.all(|seg| {
+            let digits = seg.trim_end_matches(|c| c == 'h' || c == 'H');
+            digits.parse::<u32>().map_or(false, |n| n <= 2_147_483_647)
+        })
+    })
 }
 
 pub fn invalid_origin_strategy() -> impl Strategy<Value = String> {
