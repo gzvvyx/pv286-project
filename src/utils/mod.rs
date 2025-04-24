@@ -1,5 +1,3 @@
-use bip32::{ChildNumber, ExtendedKey};
-
 use crate::error::Bip380Error;
 use bip32::{ChildNumber, ExtendedKey};
 use std::str::FromStr;
