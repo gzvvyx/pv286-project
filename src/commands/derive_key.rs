@@ -3,9 +3,11 @@ use std::str::FromStr;
 
 use crate::commands::args::{DeriveKeyArgs, InputSource};
 use crate::error::Bip380Error;
-use crate::utils::{additional_extended_key_validation, hex_to_bytes, remove_tabs_and_spaces};
+use crate::utils::{
+    additional_extended_key_validation, hex_to_bytes, parse_derivation_path, remove_tabs_and_spaces,
+};
 
-use bip32::{ChildNumber, DerivationPath, ExtendedKey, Prefix, XPrv, XPub};
+use bip32::{DerivationPath, ExtendedKey, Prefix, XPrv, XPub};
 
 pub fn handle_derive_key(args: DeriveKeyArgs) -> Result<(), Bip380Error> {
     match args.input {
@@ -63,14 +65,6 @@ fn derive_xpub_from_path(mut xpub: XPub, path: &str) -> Result<XPub, Bip380Error
         xpub = xpub.derive_child(child_num)?;
     }
     Ok(xpub)
-}
-
-fn parse_derivation_path(path: &str) -> Result<Vec<ChildNumber>, Bip380Error> {
-    path.split('/')
-        .skip(1) // Skip empty first element from leading '/'
-        .map(ChildNumber::from_str)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(Into::into)
 }
 
 fn derive_keys_from(
