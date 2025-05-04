@@ -41,16 +41,17 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
                     .map_err(|_| Bip380Error::IoError);
                 let expression = buffer.trim();
 
-                let (script, _) = match expression.split_once('#') {
-                    Some((script, checksum)) => (script.to_string(), Some(checksum)),
-                    None => (expression.to_string(), None),
-                };
+                // let (script, _) = match expression.split_once('#') {
+                //     Some((script, checksum)) => (script.to_string(), Some(checksum)),
+                //     None => (expression.to_string(), None),
+                // };
+                let script = expression
+                    .split_once('#')
+                    .map(|(s, _)| s.to_string())
+                    .unwrap_or(expression.to_string());
 
                 // Perform syntax check
-                match expression_syntax_check(script.clone()) {
-                    Ok(_) => {}
-                    Err(err_msg) => return Err(err_msg),
-                };
+                expression_syntax_check(&script)?;
 
                 match method {
                     Method::ComputeCheckSum => compute_checksum(script),
@@ -58,46 +59,33 @@ pub fn handle_script_expression(args: ScriptExpressionArgs) -> Result<(), Bip380
                 }
             }
             InputSource::Cli(expression) => {
-                let (script, _) = match expression.clone().split_once('#') {
-                    Some((script, checksum)) => (script.to_string(), Some(checksum)),
-                    None => (expression.clone(), None),
-                };
-                match expression_syntax_check(script.clone()) {
-                    Ok(_) => {}
-                    Err(err_msg) => return Err(err_msg),
-                };
+                let script = expression
+                    .split_once('#')
+                    .map(|(s, _)| s.to_string())
+                    .unwrap_or(expression.to_string());
+                expression_syntax_check(&script)?;
                 match method {
-                    Method::ComputeCheckSum => compute_checksum(script.clone()),
+                    Method::ComputeCheckSum => compute_checksum(script),
                     Method::VerifyCheckSum => verify_checksum(expression),
                 }
             }
         };
 
-        match res {
-            Ok(_) => {
-                return Ok(());
-            }
-            Err(err) => {
-                return Err(err);
-            }
-        }
+        res?
     }
 
     Ok(())
 }
 
-fn expression_syntax_check(expression: String) -> Result<(), Bip380Error> {
-    match is_valid_expr(&expression, 0) {
-        Ok(_) => Ok(()),
-        Err(message) => Err(Bip380Error::InvalidInput(message)),
-    }
+fn expression_syntax_check(expression: &str) -> Result<(), Bip380Error> {
+    is_valid_expr(expression, 0).map_err(Bip380Error::InvalidInput)
 }
 
 // Handles flag for computing checksum
 fn compute_checksum(expression: String) -> Result<(), Bip380Error> {
     let computed_checksum = calculate_checksum(expression)
         .ok_or_else(|| Bip380Error::InvalidInput("failed to calculate checksum".to_string()))?;
-    println!("{}", computed_checksum.clone());
+    println!("{}", computed_checksum);
     Ok(())
 }
 

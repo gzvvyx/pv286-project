@@ -27,9 +27,9 @@ pub fn hex_to_bytes(hex: &str) -> Result<Vec<u8>, Bip380Error> {
 
 pub fn remove_tabs_and_spaces(input: &str) -> String {
     input
-        .split(|c| [' ', '\t'].contains(&c))
-        .collect::<Vec<&str>>()
-        .join("")
+        .chars()
+        .filter(|c| *c != ' ' && *c != '\t')
+        .collect::<String>()
 }
 
 /// Function to validate the extended key as bip32-0.5.3 crate does not currently properly validate
